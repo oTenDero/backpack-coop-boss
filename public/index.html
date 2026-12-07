@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>多人合作《背包戰爭》Boss 戰</title>
+  <title>測試程式</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div id="login-overlay" class="overlay">
     <div class="lobby-card">
       <h1>⚔️ 背包戰爭：多人 Boss 戰</h1>
-      <p class="subtitle">1～8 人即時共用 14×10 大背包，5 大職業協力討伐</p>
+      <p class="subtitle">1～8 人即時共用 14×10 大背包，5 大職業皆有專屬回血手段</p>
       <div class="form-group">
         <label for="input-name">玩家暱稱</label>
         <input id="input-name" type="text" maxlength="16" placeholder="輸入暱稱（例如：勇者小明）" />
@@ -31,7 +31,7 @@
       <div class="room-lobby-header">
         <div>
           <h2>🏰 戰前大廳 — 房間：<span id="lobby-room-code" class="highlight">BOSS01</span></h2>
-          <p class="subtitle" style="margin:4px 0 0;">選擇你的職業（專屬 10 種職業道具池），所有人準備好即可開戰！</p>
+          <p class="subtitle" style="margin:4px 0 0;">所有職業都有獨立回血被動，可自由搭配喜歡的流派！</p>
         </div>
         <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">⚔️ 開始戰鬥</button>
       </div>
@@ -47,7 +47,7 @@
       </div>
 
       <div class="controls-hint">
-        <strong>操作規則：</strong>拖曳放置道具｜拖曳中按 <kbd>R</kbd> 或 <kbd>滑鼠右鍵</kbd> 旋轉 90°｜
+        <strong>操作提示：</strong>拖曳放置道具｜<kbd>R</kbd> 或 <kbd>右鍵</kbd> 旋轉 90°｜<kbd>Space</kbd> 暫停查看道具效果｜
         <strong>背包內移動完全免冷卻</strong>｜剛放入的道具需等待 <strong>3 秒</strong>才可拔回暫存區
       </div>
     </div>
@@ -64,12 +64,20 @@
         </div>
         <div class="bar-wrap hp-bar-wrap">
           <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
-          <span id="boss-hp-text" class="bar-text">3200 / 3200</span>
+          <span id="boss-hp-text" class="bar-text">3400 / 3400</span>
         </div>
         <div class="boss-atk-row">
-          <span>攻擊力: <strong id="boss-atk-dmg">18</strong></span>
+          <span>攻擊: <strong id="boss-atk-dmg">18</strong></span>
           <div class="mini-bar-wrap"><div id="boss-atk-fill" class="bar-fill atk-fill"></div></div>
           <span id="boss-atk-cd">3.5s</span>
+        </div>
+        <!-- Boss 蓄力打斷條 / 暈眩狀態 -->
+        <div id="boss-charge-box" class="boss-charge-box hidden">
+          <div class="charge-header">
+            <span id="boss-charge-label">⚠️ 毀滅蓄力中！</span>
+            <span id="boss-charge-progress">0 / 120</span>
+          </div>
+          <div class="mini-bar-wrap"><div id="boss-charge-fill" class="bar-fill charge-fill"></div></div>
         </div>
       </div>
 
@@ -81,8 +89,9 @@
         </div>
         <div class="players-row" id="hud-players"></div>
         <div class="room-actions">
-          <button id="btn-back-lobby" class="btn-secondary">返回大廳</button>
-          <button id="btn-restart" class="btn-secondary">重新開局</button>
+          <button id="btn-pause" class="btn-pause">⏸️ 暫停 (Space)</button>
+          <button id="btn-back-lobby" class="btn-secondary">大廳</button>
+          <button id="btn-restart" class="btn-secondary">重開</button>
         </div>
       </div>
 
@@ -102,25 +111,31 @@
       </div>
     </header>
 
-    <!-- 即時團隊數據統計列 -->
+    <!-- 數據統計與全隊戰術指令列 -->
     <section class="metrics-bar">
-      <div class="metric-item"><span class="muted">當前 DPS</span><strong id="m-dps" style="color:#fb923c;">0.0</strong></div>
-      <div class="metric-item"><span class="muted">當前每秒回血</span><strong id="m-hps" style="color:#4ade80;">0.0</strong></div>
-      <div class="metric-item"><span class="muted">當前每秒護盾</span><strong id="m-sps" style="color:#60a5fa;">0.0</strong></div>
-      <div class="metric-divider"></div>
-      <div class="metric-item"><span class="muted">總傷害</span><strong id="m-total-dmg">0</strong></div>
-      <div class="metric-item"><span class="muted">總治療</span><strong id="m-total-heal">0</strong></div>
-      <div class="metric-item"><span class="muted">總護盾</span><strong id="m-total-shield">0</strong></div>
+      <div class="metrics-group">
+        <div class="metric-item"><span class="muted">DPS</span><strong id="m-dps" style="color:#fb923c;">0.0</strong></div>
+        <div class="metric-item"><span class="muted">回血/s</span><strong id="m-hps" style="color:#4ade80;">0.0</strong></div>
+        <div class="metric-item"><span class="muted">護盾/s</span><strong id="m-sps" style="color:#60a5fa;">0.0</strong></div>
+        <div class="metric-item"><span class="muted">總傷</span><strong id="m-total-dmg">0</strong></div>
+      </div>
+      <div class="tactics-group">
+        <button id="tac-overdrive" class="btn-tactic" title="5秒內全隊道具冷卻速度 +35%，體力消耗 +20%">🔥 全力猛攻</button>
+        <button id="tac-fortify" class="btn-tactic" title="立即獲得 38 點全隊護盾">🛡️ 緊急鐵壁</button>
+        <button id="tac-breathe" class="btn-tactic" title="立即恢復 45 點全隊體力">⚡ 戰術調息</button>
+      </div>
     </section>
 
     <!-- 中央共用 14x10 背包 -->
     <main class="board-section">
       <div class="board-header">
-        <span>🎒 全隊共用大背包（14 × 10）— <strong>移動免冷卻</strong>｜放入 3 秒後可拔出｜<kbd>R</kbd> / <kbd>右鍵</kbd> 旋轉</span>
+        <span>🎒 全隊共用大背包（14 × 10）— <strong>棋盤絕對安全不會被打亂</strong>｜移動免冷卻｜3 秒後可拔出</span>
         <span id="toast-msg" class="toast-msg"></span>
       </div>
       <div class="canvas-wrapper">
         <canvas id="board-canvas"></canvas>
+        <!-- 暫停遮罩提示（不擋滑鼠懸停查看道具） -->
+        <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可移動滑鼠查看道具詳細效果（按 Space 繼續）</div>
       </div>
     </main>
 
