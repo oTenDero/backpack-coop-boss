@@ -5,61 +5,178 @@
     root.GameData = factory();
   }
 })(typeof self !== 'undefined' ? self : this, function () {
-  // 5 個職業定義（被動效果會自動掛載進 StatPipeline）
+  // 4 大關卡 Boss 設定（難度大幅階梯式飆升）
+  const STAGES = {
+    1: {
+      stage: 1,
+      name: '熔岩鍛造巨像',
+      title: '重裝鋼鐵守衛',
+      themeColor: '#f97316',
+      startGold: 32,
+      clearBonusGold: 25,
+      hp: 5500,
+      attackDamage: 24,
+      attackInterval: 3.2,
+      phaseInterval: 25,
+      phaseAtkStep: 14,
+      armorFlat: 2,          // 每次受傷減免
+      regenPer3s: 0,         // 每 3 秒回血
+      staminaDrainInterval: 0,
+      staminaDrainAmount: 0,
+      chargeInterval: 20.0,
+      chargeDuration: 6.0,
+      chargeBaseNeeded: 130,
+      chargePhaseStep: 45,
+      chargeBigDamage: 65,
+      traitDesc: '【重裝熔甲】每次受到的傷害減免 2 點，每 25 秒強化一階段。'
+    },
+    2: {
+      stage: 2,
+      name: '蒼雷暴風獅王',
+      title: '疾電荒野霸主',
+      themeColor: '#38bdf8',
+      startGold: 70,
+      clearBonusGold: 40,
+      hp: 14000,
+      attackDamage: 36,
+      attackInterval: 2.6,
+      phaseInterval: 25,
+      phaseAtkStep: 18,
+      armorFlat: 3,
+      regenPer3s: 0,
+      staminaDrainInterval: 12.0,
+      staminaDrainAmount: 18,
+      chargeInterval: 18.0,
+      chargeDuration: 5.5,
+      chargeBaseNeeded: 260,
+      chargePhaseStep: 70,
+      chargeBigDamage: 95,
+      traitDesc: '【雷霆威壓】減傷 3 點；每 12 秒釋放雷鳴震懾，使全隊流失 18 點體力。'
+    },
+    3: {
+      stage: 3,
+      name: '熾焰太陽鳳凰',
+      title: '永燃烈陽神鳥',
+      themeColor: '#ef4444',
+      startGold: 120,
+      clearBonusGold: 60,
+      hp: 32000,
+      attackDamage: 52,
+      attackInterval: 2.3,
+      phaseInterval: 25,
+      phaseAtkStep: 24,
+      armorFlat: 4,
+      regenPer3s: 55,
+      staminaDrainInterval: 0,
+      staminaDrainAmount: 0,
+      chargeInterval: 17.0,
+      chargeDuration: 5.5,
+      chargeBaseNeeded: 480,
+      chargePhaseStep: 110,
+      chargeBigDamage: 145,
+      traitDesc: '【不滅日冕】減傷 4 點；每 3 秒烈焰再生恢復自身 55 點生命。'
+    },
+    4: {
+      stage: 4,
+      name: '星穹終焉龍皇',
+      title: '滅世機械古龍',
+      themeColor: '#a855f7',
+      startGold: 180,
+      clearBonusGold: 100,
+      hp: 75000,
+      attackDamage: 78,
+      attackInterval: 2.0,
+      phaseInterval: 25,
+      phaseAtkStep: 32,
+      armorFlat: 6,
+      regenPer3s: 90,
+      staminaDrainInterval: 10.0,
+      staminaDrainAmount: 25,
+      chargeInterval: 15.0,
+      chargeDuration: 5.0,
+      chargeBaseNeeded: 850,
+      chargePhaseStep: 180,
+      chargeBigDamage: 220,
+      traitDesc: '【覇皇領域】減傷 6 點＋每 3 秒回血 90＋每 10 秒抽取 25 點全隊體力！'
+    }
+  };
+
+  // 5 個職業定義
   const CLASSES = {
     berserker: {
       id: 'berserker',
       name: '狂戰士',
       icon: '🪓',
       color: '#ef4444',
-      passiveDesc: '所有武器基礎傷害 +12%',
+      passiveDesc: '武器傷害 +10%；武器造成傷害時，吸取 15% 轉化為全隊生命',
       passiveMods: (ctx) =>
         ctx.def && ctx.def.type === 'weapon'
-          ? [{ stat: 'damage', op: 'pctAdd', value: 0.12 }]
-          : []
+          ? [{ stat: 'damage', op: 'pctAdd', value: 0.10 }]
+          : [],
+      onTrigger: ({ dmg }) => {
+        if (dmg > 0) return { heal: Math.max(1, Math.round(dmg * 0.15)), shield: 0, stamina: 0 };
+        return null;
+      }
     },
     paladin: {
       id: 'paladin',
       name: '聖騎士',
       icon: '🛡️',
       color: '#3b82f6',
-      passiveDesc: '所有道具護盾獲得量 +18%',
-      passiveMods: () => [{ stat: 'shield', op: 'pctAdd', value: 0.18 }]
+      passiveDesc: '護盾獲得量 +15%；每次觸發獲得護盾時，額外治療 4 點全隊生命',
+      passiveMods: () => [{ stat: 'shield', op: 'pctAdd', value: 0.15 }],
+      onTrigger: ({ shield }) => {
+        if (shield > 0) return { heal: 4, shield: 0, stamina: 0 };
+        return null;
+      }
     },
     ranger: {
       id: 'ranger',
       name: '遊俠',
       icon: '🏹',
       color: '#22c55e',
-      passiveDesc: '所有道具冷卻速度 +10%',
-      passiveMods: () => [{ stat: 'cooldownSpeed', op: 'pctAdd', value: 0.10 }]
+      passiveDesc: '冷卻速度 +10%；你放置的道具每觸發 3 次，恢復 10 生命與 5 體力',
+      passiveMods: () => [{ stat: 'cooldownSpeed', op: 'pctAdd', value: 0.10 }],
+      onTrigger: ({ ownerPlayer }) => {
+        if (!ownerPlayer) return null;
+        ownerPlayer.triggerCounter = (ownerPlayer.triggerCounter || 0) + 1;
+        if (ownerPlayer.triggerCounter % 3 === 0) {
+          return { heal: 10, shield: 0, stamina: 5 };
+        }
+        return null;
+      }
     },
     arcanist: {
       id: 'arcanist',
       name: '秘術師',
       icon: '🔮',
       color: '#a855f7',
-      passiveDesc: '所有道具體力消耗 -20%',
-      passiveMods: () => [{ stat: 'staminaCost', op: 'pctAdd', value: -0.20 }]
+      passiveDesc: '體力消耗 -20%；觸發道具時若全隊體力 ≥ 65，額外治療 6 點生命',
+      passiveMods: () => [{ stat: 'staminaCost', op: 'pctAdd', value: -0.20 }],
+      onTrigger: ({ teamStaminaBefore }) => {
+        if (teamStaminaBefore >= 65) {
+          return { heal: 6, shield: 0, stamina: 0 };
+        }
+        return null;
+      }
     },
     alchemist: {
       id: 'alchemist',
       name: '鍊金術士',
       icon: '⚗️',
       color: '#eab308',
-      passiveDesc: '治療與體力恢復效果 +20%',
+      passiveDesc: '所有治療與體力恢復效果 +20%（專精高效率群補與全能藥劑）',
       passiveMods: () => [
         { stat: 'heal', op: 'pctAdd', value: 0.20 },
         { stat: 'staminaGain', op: 'pctAdd', value: 0.20 }
-      ]
+      ],
+      onTrigger: () => null
     }
   };
 
-  // 工具函式：簡化 50 個道具定義
-  // star 格式：{ pattern: 'orthogonal'|'sides', target: 'weapon'|'shield'|'all', mode: 'self'|'others', stat: 'damage'|'haste'|'shield'|'allPower', value: number }
   const RAW_ITEMS = [
     // ================= 1. 狂戰士 (10) =================
-    { key: 'bz_axe', cls: 'berserker', name: '伐木斧', type: 'weapon', cost: 6, shape: [1, 2], cd: 2.0, stam: 6, dmg: 13, color: '#c97a4b', desc: '基礎近戰斧，穩定輸出。' },
+    { key: 'bz_axe', cls: 'berserker', name: '伐木斧', type: 'weapon', cost: 6, shape: [1, 2], cd: 2.0, stam: 6, dmg: 13, color: '#c97a4b', desc: '基礎近戰斧，穩定輸出並觸發職業吸血。' },
     { key: 'bz_blade', cls: 'berserker', name: '寬刃大劍', type: 'weapon', cost: 9, shape: [1, 2, 3], cd: 2.4, stam: 9, dmg: 25, color: '#d97706', desc: '沉重的大劍，單發傷害高。' },
     { key: 'bz_dagger', cls: 'berserker', name: '雙血匕首', type: 'weapon', cost: 8, shape: [1, 5], cd: 1.4, stam: 4, dmg: 9, color: '#dc2626', star: { pattern: 'orthogonal', target: 'weapon', mode: 'self', stat: 'haste', value: 0.12 }, desc: '緊貼其他武器時，自身冷卻速度 +12%。' },
     { key: 'bz_hammer', cls: 'berserker', name: '碎骨戰鎚', type: 'weapon', cost: 14, shape: [2, 5, 6, 7, 10], cd: 3.4, stam: 14, dmg: 52, color: '#b91c1c', desc: '巨型雙手鎚，高耗體爆發傷害。' },
@@ -68,7 +185,7 @@
     { key: 'bz_horn', cls: 'berserker', name: '戰吼號角', type: 'potion', cost: 9, shape: [1, 2, 5], cd: 4.2, stam: 0, stamGain: 18, heal: 5, color: '#ea580c', desc: '鼓舞士氣，恢復 18 體力與 5 生命。' },
     { key: 'bz_buckler', cls: 'berserker', name: '尖刺圓盾', type: 'shield', cost: 8, shape: [1, 2, 5, 6], cd: 3.0, stam: 2, shield: 16, dmg: 8, color: '#9f1239', desc: '攻守兼備，獲得 16 護盾並造成 8 傷害。' },
     { key: 'bz_totem', cls: 'berserker', name: '狂暴圖騰', type: 'passive', cost: 11, shape: [2, 5, 6, 7], cd: 0, stam: 0, color: '#f97316', star: { pattern: 'orthogonal', target: 'all', mode: 'others', stat: 'haste', value: 0.12 }, desc: '純被動：周圍緊貼的所有道具冷卻速度 +12%。' },
-    { key: 'bz_meat', cls: 'berserker', name: '戰場烤肉', type: 'potion', cost: 6, shape: [1, 2], cd: 3.6, stam: 0, stamGain: 13, heal: 8, color: '#b45309', desc: '補充體力 13 與生命 8。' },
+    { key: 'bz_vampaxe', cls: 'berserker', name: '嗜血戰斧', type: 'weapon', cost: 10, shape: [1, 2, 5, 6], cd: 2.5, stam: 7, dmg: 19, heal: 8, color: '#e11d48', desc: '造成 19 傷害並直接吸取 8 點生命。' },
 
     // ================= 2. 聖騎士 (10) =================
     { key: 'pa_mace', cls: 'paladin', name: '晨星錘', type: 'weapon', cost: 6, shape: [1, 2], cd: 2.2, stam: 6, dmg: 11, shield: 6, color: '#60a5fa', desc: '揮擊造成 11 傷害並獲得 6 護盾。' },
@@ -85,17 +202,17 @@
     // ================= 3. 遊俠 (10) =================
     { key: 'ra_shortbow', cls: 'ranger', name: '獵人短弓', type: 'weapon', cost: 6, shape: [1, 5, 9], cd: 1.8, stam: 4, dmg: 12, color: '#22c55e', desc: '低耗體快速射擊。' },
     { key: 'ra_longbow', cls: 'ranger', name: '精靈長弓', type: 'weapon', cost: 12, shape: [2, 5, 6, 9, 10], cd: 2.3, stam: 7, dmg: 26, color: '#16a34a', star: { pattern: 'sides', target: 'weapon', mode: 'others', stat: 'haste', value: 0.14 }, desc: '輸出同時使左右武器冷卻速度 +14%。' },
-    { key: 'ra_crossbow', cls: 'ranger', name: '連發十字弓', type: 'weapon', cost: 10, shape: [2, 5, 6, 7], cd: 1.5, stam: 5, dmg: 15, color: '#15803d', desc: '極快攻速的連發武器。' },
+    { key: 'ra_crossbow', cls: 'ranger', name: '連發十字弓', type: 'weapon', cost: 10, shape: [2, 5, 6, 7], cd: 1.5, stam: 5, dmg: 15, color: '#15803d', desc: '極快攻速的連發武器，快速累積職業回血次數。' },
     { key: 'ra_quiver', cls: 'ranger', name: '疾風箭袋', type: 'passive', cost: 8, shape: [1, 5], cd: 0, stam: 0, color: '#86efac', star: { pattern: 'sides', target: 'weapon', mode: 'others', stat: 'haste', value: 0.16 }, desc: '純被動：左右緊貼的武器冷卻速度 +16%。' },
     { key: 'ra_dagger', cls: 'ranger', name: '風行短刃', type: 'weapon', cost: 6, shape: [1, 2], cd: 1.1, stam: 3, dmg: 8, color: '#4ade80', desc: '1.1 秒極速揮擊。' },
     { key: 'ra_trap', cls: 'ranger', name: '捕獸陷阱', type: 'weapon', cost: 9, shape: [1, 2, 5, 6], cd: 3.0, stam: 0, dmg: 21, color: '#65a30d', desc: '不消耗體力，定時對 Boss 造成 21 傷害。' },
-    { key: 'ra_berry', cls: 'ranger', name: '森林漿果袋', type: 'potion', cost: 6, shape: [1, 2], cd: 3.0, stam: 0, stamGain: 16, heal: 6, color: '#10b981', desc: '恢復 16 體力與 6 生命。' },
+    { key: 'ra_berry', cls: 'ranger', name: '森林漿果袋', type: 'potion', cost: 6, shape: [1, 2], cd: 3.0, stam: 0, stamGain: 16, heal: 8, color: '#10b981', desc: '恢復 16 體力與 8 生命。' },
     { key: 'ra_cloak', cls: 'ranger', name: '遊俠披風', type: 'shield', cost: 9, shape: [1, 2, 5, 9], cd: 3.2, stam: 0, shield: 18, stamGain: 7, color: '#059669', desc: '提供 18 護盾並恢復 7 體力。' },
     { key: 'ra_feather', cls: 'ranger', name: '風靈羽毛', type: 'passive', cost: 8, shape: [1], cd: 0, stam: 0, color: '#a7f3d0', star: { pattern: 'orthogonal', target: 'all', mode: 'others', stat: 'haste', value: 0.12 }, desc: '純被動：佔 1 格，周圍道具冷卻速度 +12%。' },
     { key: 'ra_sniper', cls: 'ranger', name: '穿雲重弓', type: 'weapon', cost: 14, shape: [1, 2, 3, 4, 6], cd: 3.3, stam: 10, dmg: 45, color: '#14532d', desc: '遠程狙擊重弓，單發 45 傷害。' },
 
     // ================= 4. 秘術師 (10) =================
-    { key: 'ar_wand', cls: 'arcanist', name: '秘法魔杖', type: 'weapon', cost: 6, shape: [1, 2], cd: 1.9, stam: 2, dmg: 11, color: '#c084fc', desc: '幾乎不耗體力的法術攻擊。' },
+    { key: 'ar_wand', cls: 'arcanist', name: '秘法魔杖', type: 'weapon', cost: 6, shape: [1, 2], cd: 1.9, stam: 2, dmg: 11, color: '#c084fc', desc: '幾乎不耗體力的法術攻擊，維持高體力觸發職業回血。' },
     { key: 'ar_firestaff', cls: 'arcanist', name: '烈焰法杖', type: 'weapon', cost: 12, shape: [1, 2, 3, 4], cd: 2.8, stam: 5, dmg: 33, color: '#a855f7', desc: '低耗體高傷火焰法杖。' },
     { key: 'ar_frostorb', cls: 'arcanist', name: '寒冰寶珠', type: 'shield', cost: 10, shape: [1, 2, 5, 6], cd: 2.8, stam: 0, shield: 19, dmg: 9, color: '#818cf8', desc: '提供 19 護盾並造成 9 冰霜傷害。' },
     { key: 'ar_lightning', cls: 'arcanist', name: '雷霆權杖', type: 'weapon', cost: 11, shape: [1, 5, 9], cd: 2.1, stam: 4, dmg: 20, color: '#9333ea', star: { pattern: 'orthogonal', target: 'all', mode: 'others', stat: 'haste', value: 0.10 }, desc: '造成 20 傷害，並使周圍道具冷卻 +10%。' },
@@ -103,7 +220,7 @@
     { key: 'ar_spellbook', cls: 'arcanist', name: '秘術魔導書', type: 'passive', cost: 11, shape: [1, 2, 5, 6], cd: 0, stam: 0, color: '#7e22ce', star: { pattern: 'orthogonal', target: 'all', mode: 'others', stat: 'haste', value: 0.16 }, desc: '純被動：周圍所有道具冷卻速度 +16%。' },
     { key: 'ar_barrier', cls: 'arcanist', name: '魔力屏障', type: 'shield', cost: 9, shape: [2, 5, 6, 7], cd: 3.1, stam: 0, shield: 24, color: '#6366f1', desc: '純淨護盾法術，提供 24 護盾。' },
     { key: 'ar_focus', cls: 'arcanist', name: '星界聚焦鏡', type: 'passive', cost: 10, shape: [2, 5, 7, 10], cd: 0, stam: 0, color: '#d946ef', star: { pattern: 'orthogonal', target: 'weapon', mode: 'others', stat: 'damage', value: 8 }, desc: '純被動：周圍武器傷害 +8。' },
-    { key: 'ar_manapot', cls: 'arcanist', name: '魔力湧泉', type: 'potion', cost: 7, shape: [1, 5], cd: 3.4, stam: 0, stamGain: 20, heal: 5, color: '#a78bfa', desc: '恢復 20 全隊體力與 5 生命。' },
+    { key: 'ar_manapot', cls: 'arcanist', name: '魔力湧泉', type: 'potion', cost: 7, shape: [1, 5], cd: 3.4, stam: 0, stamGain: 20, heal: 6, color: '#a78bfa', desc: '恢復 20 全隊體力與 6 生命。' },
     { key: 'ar_meteor', cls: 'arcanist', name: '隕石禁書', type: 'weapon', cost: 16, shape: [1, 2, 3, 5, 6, 7], cd: 4.2, stam: 8, dmg: 64, color: '#581c87', desc: '大型禁術書，每 4.2 秒降下 64 點毀滅傷害。' },
 
     // ================= 5. 鍊金術士 (10) =================
@@ -144,7 +261,6 @@
     CLASS_ITEMS[it.cls].push(it.key);
   }
 
-  // === 共用幾何與旋轉工具 ===
   function shapeIdsToCoords(ids) {
     return ids.map((id) => ({
       x: (id - 1) % 4,
@@ -196,6 +312,7 @@
   }
 
   return {
+    STAGES,
     CLASSES,
     ITEM_DEFS,
     CLASS_ITEMS,
