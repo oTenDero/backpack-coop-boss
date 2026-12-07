@@ -1,6 +1,6 @@
 (() => {
-  const { CLASSES, ITEM_DEFS, CLASS_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
-  const { drawItemGraphic, getItemSpriteDataUrl } = window.ItemSprites;
+  const { STAGES, CLASSES, ITEM_DEFS, CLASS_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
+  const { drawItemGraphic, getItemSpriteDataUrl, drawBossPortrait } = window.ItemSprites;
 
   const CELL_SIZE = 48;
   let GRID_COLS = 14;
@@ -19,6 +19,7 @@
   const floatingTexts = [];
   const itemTriggerAnim = new Map();
   let bossShakeTimer = 0;
+  let bossHitFlash = 0;
   let toastTimer = null;
   let bannerTimer = null;
 
@@ -34,8 +35,12 @@
   const lobbyRoomCodeEl = document.getElementById('lobby-room-code');
   const lobbyPlayerCountEl = document.getElementById('lobby-player-count');
   const lobbyPlayersListEl = document.getElementById('lobby-players-list');
+  const stageSelectGridEl = document.getElementById('stage-select-grid');
   const classSelectGridEl = document.getElementById('class-select-grid');
   const btnStartGame = document.getElementById('btn-start-game');
+
+  const bossPortraitCanvas = document.getElementById('boss-portrait');
+  const bossPortraitCtx = bossPortraitCanvas.getContext('2d');
 
   const canvas = document.getElementById('board-canvas');
   const ctx = canvas.getContext('2d');
@@ -49,6 +54,7 @@
   const toastMsgEl = document.getElementById('toast-msg');
   const bannerEl = document.getElementById('banner');
 
+  const btnNextStage = document.getElementById('btn-next-stage');
   const btnPause = document.getElementById('btn-pause');
   const btnRefresh = document.getElementById('btn-refresh');
   const btnRestart = document.getElementById('btn-restart');
@@ -123,7 +129,7 @@
     bannerEl.textContent = msg;
     bannerEl.classList.remove('hidden');
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => { bannerEl.classList.add('hidden'); }, 3500);
+    bannerTimer = setTimeout(() => { bannerEl.classList.add('hidden'); }, 4000);
   }
 
   function spawnFloatingText(x, y, text, color) {
@@ -134,6 +140,35 @@
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
   }
 
+  // === 大廳 4 關卡卡片 ===
+  function initStageCards() {
+    stageSelectGridEl.innerHTML = '';
+    for (const st of Object.values(STAGES)) {
+      const card = document.createElement('div');
+      card.className = 'stage-card';
+      card.dataset.stage = String(st.stage);
+
+      const miniCanvas = document.createElement('canvas');
+      miniCanvas.width = 62;
+      miniCanvas.height = 62;
+      drawBossPortrait(miniCanvas.getContext('2d'), st.stage, 62, 62, { time: 0 });
+
+      const info = document.createElement('div');
+      info.className = 'stage-card-info';
+      info.innerHTML = `
+        <div class="stage-card-title" style="color:${st.themeColor}">第 ${st.stage} 關：${st.name}</div>
+        <div class="stage-card-stats">HP ${st.hp} ｜ 攻 ${st.attackDamage} (${st.attackInterval}s)</div>
+        <div class="stage-card-desc">${st.traitDesc}</div>
+      `;
+
+      card.appendChild(miniCanvas);
+      card.appendChild(info);
+      card.addEventListener('click', () => sendMsg({ type: 'select_stage', stage: st.stage }));
+      stageSelectGridEl.appendChild(card);
+    }
+  }
+
+  // === 大廳 5 職業卡片 ===
   function initClassCards() {
     classSelectGridEl.innerHTML = '';
     for (const cls of Object.values(CLASSES)) {
@@ -150,8 +185,10 @@
       classSelectGridEl.appendChild(card);
     }
   }
+  initStageCards();
   initClassCards();
 
+  // === WebSocket 連線 ===
   function connectAndJoin() {
     const name = inputName.value.trim() || `勇者${Math.floor(Math.random() * 90 + 10)}`;
     const room = inputRoom.value.trim().toUpperCase() || 'BOSS01';
@@ -212,7 +249,12 @@
 
   let lastLobbySig = '';
   function updateRoomLobby() {
-    const sig = JSON.stringify({ players: gameState.players, myCls: meState.classId, code: gameState.code });
+    const sig = JSON.stringify({
+      players: gameState.players,
+      myCls: meState.classId,
+      code: gameState.code,
+      stage: gameState.selectedStage
+    });
     if (sig === lastLobbySig) return;
     lastLobbySig = sig;
 
@@ -229,6 +271,9 @@
       })
       .join('');
 
+    for (const card of stageSelectGridEl.querySelectorAll('.stage-card')) {
+      card.classList.toggle('selected', Number(card.dataset.stage) === gameState.selectedStage);
+    }
     for (const card of classSelectGridEl.querySelectorAll('.class-card')) {
       card.classList.toggle('selected', card.dataset.classId === meState.classId);
     }
@@ -238,6 +283,7 @@
     for (const ev of events) {
       if (ev.type === 'trigger') {
         itemTriggerAnim.set(ev.itemId, 0.35);
+        if (ev.dmg > 0) bossHitFlash = 0.25;
         const it = gameState.boardItems.find((i) => i.id === ev.itemId);
         if (it) {
           const pos = getItemCenterPx(it);
@@ -249,11 +295,13 @@
           if (ev.stamGain > 0) { parts.push(`+${ev.stamGain}體`); if (!ev.dmg && !ev.heal) color = '#facc15'; }
           if (parts.length) spawnFloatingText(pos.x, pos.y - 12, parts.join(' '), color);
         }
+      } else if (ev.type === 'boss_regen') {
+        spawnFloatingText(canvas.width / 2, 24, `Boss 再生 +${ev.amount} HP`, '#fb7185');
       } else if (ev.type === 'boss_attack') {
         bossShakeTimer = 0.28;
         const label = ev.label || 'Boss 攻擊';
         const txt = ev.blocked > 0 ? `${label} -${ev.hpLost} HP (格擋 ${ev.blocked})` : `${label} -${ev.hpLost} HP`;
-        spawnFloatingText(canvas.width / 2, 34, txt, '#f43f5e');
+        spawnFloatingText(canvas.width / 2, 36, txt, '#f43f5e');
       } else if (ev.type === 'toast') {
         showToast(ev.text);
       } else if (ev.type === 'phase' || ev.type === 'banner') {
@@ -264,14 +312,16 @@
 
   function updateHUD() {
     const { boss, team, metrics, tacticCooldowns } = gameState;
+    document.getElementById('boss-stage-tag').textContent = `第${boss.stage}關`;
     document.getElementById('boss-name').textContent = boss.name;
     document.getElementById('boss-phase').textContent = boss.stunTimer > 0 ? `💫 暈眩 ${boss.stunTimer}s` : `階段 ${boss.phase}`;
-    document.getElementById('phase-timer').textContent = `下一階段: ${boss.nextPhaseIn.toFixed(1)}s`;
+    document.getElementById('phase-timer').textContent = `強化: ${boss.nextPhaseIn.toFixed(1)}s`;
     document.getElementById('boss-hp-fill').style.width = `${(boss.hp / boss.maxHp) * 100}%`;
     document.getElementById('boss-hp-text').textContent = `${boss.hp} / ${boss.maxHp}`;
     document.getElementById('boss-atk-dmg').textContent = boss.attackDamage;
     document.getElementById('boss-atk-fill').style.width = `${Math.min(100, (boss.attackTimer / boss.attackInterval) * 100)}%`;
     document.getElementById('boss-atk-cd').textContent = `${boss.attackInterval}s`;
+    document.getElementById('boss-trait-text').textContent = boss.traitDesc || '';
 
     const chargeBox = document.getElementById('boss-charge-box');
     if (boss.charging) {
@@ -283,18 +333,25 @@
       chargeBox.classList.add('hidden');
     }
 
+    // 過關後若還有下一關，顯示「挑戰下一關」按鈕
+    if (gameState.status === 'victory' && boss.stage < 4) {
+      btnNextStage.classList.remove('hidden');
+      btnNextStage.textContent = `🔥 挑戰第 ${boss.stage + 1} 關`;
+    } else {
+      btnNextStage.classList.add('hidden');
+    }
+
     document.getElementById('hud-room-code').textContent = gameState.code;
     document.getElementById('hud-time').textContent = `${gameState.elapsedTime.toFixed(1)}s`;
     document.getElementById('hud-gold').textContent = gameState.gold;
 
-    // 暫停狀態顯示（保留當前 drag，允許繼續操作商店與背包）
     if (gameState.paused) {
-      btnPause.textContent = '▶️ 繼續戰鬥 (Space)';
+      btnPause.textContent = '▶️ 繼續 (Space)';
       btnPause.classList.add('paused');
       pauseBadgeEl.classList.remove('hidden');
       pauseBadgeEl.textContent = `⏸️ ${gameState.pausedBy || '玩家'} 暫停了戰鬥 — 可自由買商店、擺放與調整陣型（Space 繼續）`;
     } else {
-      btnPause.textContent = '⏸️ 暫停戰鬥 (Space)';
+      btnPause.textContent = '⏸️ 暫停 (Space)';
       btnPause.classList.remove('paused');
       pauseBadgeEl.classList.add('hidden');
     }
@@ -458,7 +515,7 @@
   }
   function hideTooltip() { tooltipEl.classList.add('hidden'); }
 
-  // === 互動控制（暫停時完全開放拖曳、擺放、移動、購買） ===
+  // === 互動控制 ===
   canvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || !gameState || gameState.status !== 'playing') return;
     const pos = getCanvasGridPos(e.clientX, e.clientY);
@@ -551,6 +608,7 @@
   inputRoom.addEventListener('keydown', (e) => { if (e.key === 'Enter') connectAndJoin(); });
   inputName.addEventListener('keydown', (e) => { if (e.key === 'Enter') connectAndJoin(); });
   btnStartGame.addEventListener('click', () => sendMsg({ type: 'start_game' }));
+  btnNextStage.addEventListener('click', () => sendMsg({ type: 'next_stage' }));
   btnPause.addEventListener('click', () => sendMsg({ type: 'toggle_pause' }));
   btnRefresh.addEventListener('click', () => sendMsg({ type: 'refresh_shop' }));
   btnRestart.addEventListener('click', () => sendMsg({ type: 'restart' }));
@@ -567,12 +625,21 @@
     lastFrame = now;
 
     if (bossShakeTimer > 0) bossShakeTimer = Math.max(0, bossShakeTimer - dt);
+    if (bossHitFlash > 0) bossHitFlash = Math.max(0, bossHitFlash - dt);
     for (const [id, t] of itemTriggerAnim.entries()) {
       if (t - dt <= 0) itemTriggerAnim.delete(id);
       else itemTriggerAnim.set(id, t - dt);
     }
 
-    if (gameState && gameState.status !== 'lobby') drawBoard(dt);
+    if (gameState && gameState.status !== 'lobby') {
+      drawBossPortrait(bossPortraitCtx, gameState.boss.stage || 1, 84, 84, {
+        time: now,
+        charging: Boolean(gameState.boss.charging),
+        stunned: gameState.boss.stunTimer > 0,
+        hitFlash: bossHitFlash
+      });
+      drawBoard(dt);
+    }
     requestAnimationFrame(renderFrame);
   }
 
@@ -585,7 +652,6 @@
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
     }
 
-    // 1. 14x10 底板
     for (let y = 0; y < GRID_ROWS; y++) {
       for (let x = 0; x < GRID_COLS; x++) {
         ctx.fillStyle = (x + y) % 2 === 0 ? '#161c2b' : '#192031';
@@ -596,7 +662,6 @@
       }
     }
 
-    // 2. 道具（含角色揮舞裝備 / 飾品圖像）
     const itemById = new Map();
     for (const it of gameState.boardItems) {
       itemById.set(it.id, it);
@@ -604,13 +669,11 @@
       drawBoardItem(it, isDragged ? 0.3 : 1.0);
     }
 
-    // 3. 懸停星星
     if (hoveredBoardItemId && !drag) {
       const hv = itemById.get(hoveredBoardItemId);
       if (hv) drawStars(hv.x, hv.y, getRotatedGeometry(hv.key, hv.rotation).stars, '#facc15');
     }
 
-    // 4. 鄰接發光連線
     for (const link of gameState.links || []) {
       const from = itemById.get(link.fromId);
       const to = itemById.get(link.toId);
@@ -637,7 +700,6 @@
       ctx.restore();
     }
 
-    // 5. 拖曳預覽（同時預覽角色與裝備）
     if (drag) {
       const pos = getCanvasGridPos(mouseClientX, mouseClientY);
       if (pos.inside) {
@@ -661,7 +723,6 @@
       }
     }
 
-    // 6. 跳字
     for (let i = floatingTexts.length - 1; i >= 0; i--) {
       const ft = floatingTexts[i];
       ft.life -= dt;
@@ -751,11 +812,9 @@
       ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
     }
 
-    // 繪製中央圖像（武器/盾/藥水 = Q版小人揮舞裝備；被動 = 純飾品）
     const spriteScale = cells.length >= 4 ? 1.15 : 0.92;
     drawItemGraphic(ctx, def, center.x, center.y - 3, spriteScale, swingProgress);
 
-    // 底部簡短名稱與鎖定/體力提示
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 10px Microsoft JhengHei, sans-serif';
