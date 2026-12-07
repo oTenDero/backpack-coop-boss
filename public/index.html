@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>測試程式</title>
+  <title>多人合作《背包戰爭》Boss 戰</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -47,7 +47,7 @@
       </div>
 
       <div class="controls-hint">
-        <strong>操作提示：</strong>拖曳放置道具｜<kbd>R</kbd> 或 <kbd>右鍵</kbd> 旋轉 90°｜<kbd>Space</kbd> 暫停查看道具效果｜
+        <strong>操作提示：</strong>拖曳放置道具｜<kbd>R</kbd> 或 <kbd>右鍵</kbd> 旋轉 90°｜<kbd>Space</kbd> 暫停戰鬥（暫停時仍可買商店與調陣）｜
         <strong>背包內移動完全免冷卻</strong>｜剛放入的道具需等待 <strong>3 秒</strong>才可拔回暫存區
       </div>
     </div>
@@ -71,7 +71,6 @@
           <div class="mini-bar-wrap"><div id="boss-atk-fill" class="bar-fill atk-fill"></div></div>
           <span id="boss-atk-cd">3.5s</span>
         </div>
-        <!-- Boss 蓄力打斷條 / 暈眩狀態 -->
         <div id="boss-charge-box" class="boss-charge-box hidden">
           <div class="charge-header">
             <span id="boss-charge-label">⚠️ 毀滅蓄力中！</span>
@@ -89,7 +88,7 @@
         </div>
         <div class="players-row" id="hud-players"></div>
         <div class="room-actions">
-          <button id="btn-pause" class="btn-pause">⏸️ 暫停 (Space)</button>
+          <button id="btn-pause" class="btn-pause">⏸️ 暫停戰鬥 (Space)</button>
           <button id="btn-back-lobby" class="btn-secondary">大廳</button>
           <button id="btn-restart" class="btn-secondary">重開</button>
         </div>
@@ -111,7 +110,6 @@
       </div>
     </header>
 
-    <!-- 數據統計與全隊戰術指令列 -->
     <section class="metrics-bar">
       <div class="metrics-group">
         <div class="metric-item"><span class="muted">DPS</span><strong id="m-dps" style="color:#fb923c;">0.0</strong></div>
@@ -126,20 +124,17 @@
       </div>
     </section>
 
-    <!-- 中央共用 14x10 背包 -->
     <main class="board-section">
       <div class="board-header">
-        <span>🎒 全隊共用大背包（14 × 10）— <strong>棋盤絕對安全不會被打亂</strong>｜移動免冷卻｜3 秒後可拔出</span>
+        <span>🎒 全隊共用大背包（14 × 10）— <strong>暫停時仍可購買商店與調整陣型</strong>｜移動免冷卻｜3 秒後可拔出</span>
         <span id="toast-msg" class="toast-msg"></span>
       </div>
       <div class="canvas-wrapper">
         <canvas id="board-canvas"></canvas>
-        <!-- 暫停遮罩提示（不擋滑鼠懸停查看道具） -->
-        <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可移動滑鼠查看道具詳細效果（按 Space 繼續）</div>
+        <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（按 Space 繼續）</div>
       </div>
     </main>
 
-    <!-- 下方個人商店與暫存區 -->
     <footer class="bottom-panel">
       <section class="panel-card shop-panel">
         <div class="panel-header">
@@ -163,6 +158,7 @@
   <div id="banner" class="banner hidden"></div>
 
   <script src="/shared/classesAndItems.js"></script>
+  <script src="itemSprites.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
