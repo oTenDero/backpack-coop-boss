@@ -13,10 +13,17 @@ const DT = 1 / TICK_RATE;
 const GRID_COLS = 14;
 const GRID_ROWS = 10;
 const MAX_PLAYERS = 8;
-const REMOVE_LOCK_DURATION = 3.0; // 放入後 3 秒才能拔出（移動免冷卻）
+const REMOVE_LOCK_DURATION = 3.0;
 const REFRESH_COST = 2;
 
 const CLASS_IDS = Object.keys(CLASSES);
+
+// 全隊戰術指令定義
+const TACTICS_DEFS = {
+  overdrive: { key: 'overdrive', name: '🔥 全力猛攻', cooldown: 28, duration: 5.0, desc: '5秒內全隊道具冷卻速度 +35%，但體力消耗 +20%' },
+  fortify: { key: 'fortify', name: '🛡️ 緊急鐵壁', cooldown: 24, duration: 0, desc: '立即為全隊附加 38 點護盾' },
+  breathe: { key: 'breathe', name: '⚡ 戰術調息', cooldown: 24, duration: 0, desc: '立即為全隊恢復 45 點體力' }
+};
 
 function getOccupiedCells(item) {
   const { cells } = getRotatedGeometry(item.key, item.rotation);
@@ -62,31 +69,39 @@ let nextEntityId = 1;
 const genId = () => `e_${nextEntityId++}`;
 const rooms = new Map();
 
-// === 建立房間並掛載 StatPipeline ===
 function createRoom(code) {
   const pipeline = new StatPipeline();
 
-  // 1. 註冊「道具鄰接加成」修正提供者
+  // 1. 道具鄰接加成
   pipeline.registerProvider('adjacency', (ctx) => {
     if (!ctx.item || !ctx.item.adjMods) return [];
     return ctx.item.adjMods;
   });
 
-  // 2. 註冊「職業被動」修正提供者
+  // 2. 職業被動
   pipeline.registerProvider('class_passive', (ctx) => {
     const cls = CLASSES[ctx.ownerClassId];
     if (!cls || typeof cls.passiveMods !== 'function') return [];
     return cls.passiveMods(ctx);
   });
 
-  // 【未來擴充示範】之後若要加天賦系統1、天賦系統2，只要在這裡加一行 registerProvider，
-  // 戰鬥迴圈內的所有傷害、治療、護盾、冷卻計算完全不需要改動：
-  // pipeline.registerProvider('talent_system_1', (ctx) => getTalent1Mods(ctx.owner));
+  // 3. 全隊戰術指令增益（示範外部系統無痛接入 StatPipeline）
+  pipeline.registerProvider('team_tactics', (ctx) => {
+    if (ctx.room && ctx.room.overdriveRemaining > 0) {
+      return [
+        { stat: 'cooldownSpeed', op: 'pctAdd', value: 0.35 },
+        { stat: 'staminaCost', op: 'pctAdd', value: 0.20 }
+      ];
+    }
+    return [];
+  });
 
   return {
     code,
     statPipeline: pipeline,
     status: 'lobby', // 'lobby' | 'playing' | 'victory' | 'defeat'
+    paused: false,
+    pausedBy: '',
     players: new Map(),
     boardItems: [],
     links: [],
@@ -94,54 +109,75 @@ function createRoom(code) {
     goldDamageBuffer: 0,
     passiveGoldTimer: 0,
     elapsedTime: 0,
+    overdriveRemaining: 0,
+    tacticCooldowns: { overdrive: 0, fortify: 0, breathe: 0 },
     team: { hp: 280, maxHp: 280, shield: 0, stamina: 100, maxStamina: 100, staminaRegen: 5 },
     boss: {
       name: '深淵鍛造巨像',
-      hp: 3200,
-      maxHp: 3200,
+      hp: 3400,
+      maxHp: 3400,
       phase: 1,
       attackDamage: 18,
       attackInterval: 3.5,
-      attackTimer: 0
+      attackTimer: 0,
+      stunTimer: 0,
+      chargeTimer: 14.0,
+      charging: null
     },
-    metrics: {
-      totalDamage: 0,
-      totalHeal: 0,
-      totalShield: 0,
-      recentLog: [] // { t, dmg, heal, shield } 用於計算近 5 秒 DPS/HPS/SPS
-    },
+    metrics: { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] },
     pendingEvents: []
   };
 }
 
 function startBattle(room) {
   room.status = 'playing';
+  room.paused = false;
+  room.pausedBy = '';
   room.boardItems = [];
   room.links = [];
   room.gold = 30;
   room.goldDamageBuffer = 0;
   room.passiveGoldTimer = 0;
   room.elapsedTime = 0;
+  room.overdriveRemaining = 0;
+  room.tacticCooldowns = { overdrive: 0, fortify: 0, breathe: 0 };
   room.team = { hp: 280, maxHp: 280, shield: 0, stamina: 100, maxStamina: 100, staminaRegen: 5 };
   room.boss = {
     name: '深淵鍛造巨像',
-    hp: 3200,
-    maxHp: 3200,
+    hp: 3400,
+    maxHp: 3400,
     phase: 1,
     attackDamage: 18,
     attackInterval: 3.5,
-    attackTimer: 0
+    attackTimer: 0,
+    stunTimer: 0,
+    chargeTimer: 14.0,
+    charging: null
   };
   room.metrics = { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] };
-  room.pendingEvents = [{ type: 'banner', text: '戰鬥開始！合力擊敗深淵鍛造巨像！' }];
+  room.pendingEvents = [{ type: 'banner', text: '戰鬥開始！善用戰術指令打斷 Boss 蓄力！' }];
 
   for (const p of room.players.values()) {
     p.shop = rollShopForClass(p.classId);
     p.stash = [];
+    p.triggerCounter = 0;
   }
 }
 
-// === 事件驅動：僅在棋盤道具變動時重算鄰接加成 ===
+function applyTeamIncomingDamage(room, rawDamage) {
+  let incoming = rawDamage;
+  let blocked = 0;
+  if (room.team.shield > 0) {
+    blocked = Math.min(room.team.shield, incoming);
+    room.team.shield -= blocked;
+    incoming -= blocked;
+  }
+  if (incoming > 0) {
+    room.team.hp = Math.max(0, room.team.hp - incoming);
+  }
+  return { blocked, hpLost: incoming };
+}
+
 function computeAdjacency(room) {
   const cellToItem = new Map();
   for (const item of room.boardItems) {
@@ -153,7 +189,6 @@ function computeAdjacency(room) {
   }
 
   const links = [];
-
   const applyEffect = (targetItem, stat, val) => {
     if (stat === 'haste') {
       targetItem.adjMods.push({ stat: 'cooldownSpeed', op: 'pctAdd', value: val });
@@ -202,16 +237,13 @@ function computeAdjacency(room) {
   room.links = links;
 }
 
-// === 計算目前即時 DPS / HPS / SPS ===
 function getLiveMetrics(room) {
   const cutoff = room.elapsedTime - 5.0;
   while (room.metrics.recentLog.length > 0 && room.metrics.recentLog[0].t < cutoff) {
     room.metrics.recentLog.shift();
   }
   const windowSec = Math.max(1.0, Math.min(5.0, room.elapsedTime));
-  let dmg = 0;
-  let heal = 0;
-  let shield = 0;
+  let dmg = 0, heal = 0, shield = 0;
   for (const entry of room.metrics.recentLog) {
     dmg += entry.dmg;
     heal += entry.heal;
@@ -227,39 +259,46 @@ function getLiveMetrics(room) {
   };
 }
 
-// === 20Hz 房間主迴圈 ===
 function tickRoom(room) {
   if (room.players.size === 0) return;
 
-  if (room.status === 'playing') {
+  if (room.status === 'playing' && !room.paused) {
     room.elapsedTime += DT;
 
-    // 1. 被動金幣（每秒 +1）
+    // 1. 被動金幣與戰術指令冷卻
     room.passiveGoldTimer += DT;
     if (room.passiveGoldTimer >= 1.0) {
       room.passiveGoldTimer -= 1.0;
       room.gold += 1;
+    }
+    if (room.overdriveRemaining > 0) {
+      room.overdriveRemaining = Math.max(0, room.overdriveRemaining - DT);
+    }
+    for (const k of Object.keys(room.tacticCooldowns)) {
+      if (room.tacticCooldowns[k] > 0) {
+        room.tacticCooldowns[k] = Math.max(0, room.tacticCooldowns[k] - DT);
+      }
     }
 
     // 2. Boss 階段成長（每 30 秒）
     const newPhase = Math.floor(room.elapsedTime / 30) + 1;
     if (newPhase > room.boss.phase) {
       room.boss.phase = newPhase;
-      room.boss.attackDamage = 18 + (newPhase - 1) * 12;
-      room.boss.attackInterval = Math.max(1.5, Number((3.5 - (newPhase - 1) * 0.4).toFixed(2)));
+      room.boss.attackDamage = 18 + (newPhase - 1) * 11;
+      room.boss.attackInterval = Math.max(1.6, Number((3.5 - (newPhase - 1) * 0.35).toFixed(2)));
       room.pendingEvents.push({
         type: 'phase',
         text: `Boss 進入第 ${newPhase} 階段！攻擊力提升至 ${room.boss.attackDamage}`
       });
     }
 
-    // 3. 體力自動恢復
+    // 3. 體力恢復
     room.team.stamina = Math.min(
       room.team.maxStamina,
       room.team.stamina + room.team.staminaRegen * DT
     );
 
-    // 4. 更新道具拔出鎖定倒數 & 獨立冷卻結算（放入後立刻運作，不需等 3 秒）
+    // 4. 道具拔出鎖定與獨立冷卻結算
     for (const item of room.boardItems) {
       if (item.removeLockRemaining > 0) {
         item.removeLockRemaining = Math.max(0, item.removeLockRemaining - DT);
@@ -287,15 +326,36 @@ function tickRoom(room) {
           continue;
         }
 
-        // 觸發道具！
+        const teamStaminaBefore = room.team.stamina;
         room.team.stamina = Math.max(0, room.team.stamina - stamCost);
         item.cdElapsed = 0;
         item.outOfStamina = false;
 
-        const dmg = def.damage > 0 ? Math.round(room.statPipeline.evaluate('damage', def.damage, ctx)) : 0;
-        const shd = def.shield > 0 ? Math.round(room.statPipeline.evaluate('shield', def.shield, ctx)) : 0;
-        const heal = def.heal > 0 ? Math.round(room.statPipeline.evaluate('heal', def.heal, ctx)) : 0;
-        const stamGain = def.staminaGain > 0 ? Math.round(room.statPipeline.evaluate('staminaGain', def.staminaGain, ctx)) : 0;
+        let dmg = def.damage > 0 ? Math.round(room.statPipeline.evaluate('damage', def.damage, ctx)) : 0;
+        let shd = def.shield > 0 ? Math.round(room.statPipeline.evaluate('shield', def.shield, ctx)) : 0;
+        let heal = def.heal > 0 ? Math.round(room.statPipeline.evaluate('heal', def.heal, ctx)) : 0;
+        let stamGain = def.staminaGain > 0 ? Math.round(room.statPipeline.evaluate('staminaGain', def.staminaGain, ctx)) : 0;
+
+        // 職業專屬觸發被動（每個職業自己的回血手段）
+        const ownerPlayer = room.players.get(item.ownerId);
+        const clsDef = CLASSES[item.ownerClassId];
+        if (clsDef && typeof clsDef.onTrigger === 'function') {
+          const bonus = clsDef.onTrigger({
+            dmg,
+            shield: shd,
+            heal,
+            stamGain,
+            teamStaminaBefore,
+            ownerPlayer,
+            item,
+            def
+          });
+          if (bonus) {
+            heal += bonus.heal || 0;
+            shd += bonus.shield || 0;
+            stamGain += bonus.stamGain || 0;
+          }
+        }
 
         if (dmg > 0) {
           room.boss.hp = Math.max(0, room.boss.hp - dmg);
@@ -306,7 +366,21 @@ function tickRoom(room) {
             room.goldDamageBuffer -= earned * 20;
             room.gold += earned;
           }
+
+          if (room.boss.charging) {
+            room.boss.charging.damageTaken += dmg;
+            if (room.boss.charging.damageTaken >= room.boss.charging.damageNeeded) {
+              room.boss.charging = null;
+              room.boss.stunTimer = 2.5;
+              room.gold += 5;
+              room.pendingEvents.push({
+                type: 'banner',
+                text: '⚡ 成功打斷 Boss 蓄力！Boss 暈眩 2.5 秒並掉落 +5 金幣！'
+              });
+            }
+          }
         }
+
         if (shd > 0) {
           room.team.shield += shd;
           room.metrics.totalShield += shd;
@@ -337,31 +411,59 @@ function tickRoom(room) {
       }
     }
 
-    // 5. Boss 攻擊倒數
+    // 5. Boss 行動（暈眩 / 蓄力打斷 / 普通攻擊）
     if (room.status === 'playing') {
-      room.boss.attackTimer += DT;
-      if (room.boss.attackTimer >= room.boss.attackInterval) {
-        room.boss.attackTimer -= room.boss.attackInterval;
-        let incoming = room.boss.attackDamage;
-        let blocked = 0;
-        if (room.team.shield > 0) {
-          blocked = Math.min(room.team.shield, incoming);
-          room.team.shield -= blocked;
-          incoming -= blocked;
+      if (room.boss.stunTimer > 0) {
+        room.boss.stunTimer = Math.max(0, room.boss.stunTimer - DT);
+      } else {
+        if (!room.boss.charging) {
+          room.boss.chargeTimer -= DT;
+          if (room.boss.chargeTimer <= 0) {
+            room.boss.chargeTimer = 22.0;
+            const needed = 85 + room.boss.phase * 35;
+            const bigDmg = 45 + room.boss.phase * 15;
+            room.boss.charging = {
+              remaining: 6.0,
+              maxTime: 6.0,
+              damageNeeded: needed,
+              damageTaken: 0,
+              bigDamage: bigDmg
+            };
+            room.pendingEvents.push({
+              type: 'toast',
+              text: `⚠️ Boss 開始蓄力重擊！6 秒內造成 ${needed} 傷害即可打斷！`
+            });
+          }
+        } else {
+          room.boss.charging.remaining -= DT;
+          if (room.boss.charging.remaining <= 0) {
+            const bigDmg = room.boss.charging.bigDamage;
+            room.boss.charging = null;
+            const res = applyTeamIncomingDamage(room, bigDmg);
+            room.pendingEvents.push({
+              type: 'boss_attack',
+              label: 'Boss 毀滅重擊',
+              blocked: res.blocked,
+              hpLost: res.hpLost
+            });
+          }
         }
-        if (incoming > 0) {
-          room.team.hp = Math.max(0, room.team.hp - incoming);
+
+        room.boss.attackTimer += DT;
+        if (room.boss.attackTimer >= room.boss.attackInterval) {
+          room.boss.attackTimer -= room.boss.attackInterval;
+          const res = applyTeamIncomingDamage(room, room.boss.attackDamage);
+          room.pendingEvents.push({
+            type: 'boss_attack',
+            label: 'Boss 攻擊',
+            blocked: res.blocked,
+            hpLost: res.hpLost
+          });
         }
-        room.pendingEvents.push({
-          type: 'boss_attack',
-          damage: room.boss.attackDamage,
-          blocked,
-          hpLost: incoming
-        });
 
         if (room.team.hp <= 0) {
           room.status = 'defeat';
-          room.pendingEvents.push({ type: 'banner', text: '全隊陣亡！可點擊「重新開局」或「返回大廳換職業」。' });
+          room.pendingEvents.push({ type: 'banner', text: '全隊陣亡！可點擊「重新開局」或「返回大廳」。' });
         }
       }
     }
@@ -371,9 +473,17 @@ function tickRoom(room) {
   const sharedState = {
     code: room.code,
     status: room.status,
+    paused: room.paused,
+    pausedBy: room.pausedBy,
     elapsedTime: Number(room.elapsedTime.toFixed(1)),
     gold: room.gold,
     metrics: getLiveMetrics(room),
+    overdriveRemaining: Number(room.overdriveRemaining.toFixed(1)),
+    tacticCooldowns: {
+      overdrive: Number(room.tacticCooldowns.overdrive.toFixed(1)),
+      fortify: Number(room.tacticCooldowns.fortify.toFixed(1)),
+      breathe: Number(room.tacticCooldowns.breathe.toFixed(1))
+    },
     team: {
       hp: Math.round(room.team.hp),
       maxHp: room.team.maxHp,
@@ -389,7 +499,16 @@ function tickRoom(room) {
       attackDamage: room.boss.attackDamage,
       attackInterval: room.boss.attackInterval,
       attackTimer: Number(room.boss.attackTimer.toFixed(2)),
-      nextPhaseIn: Number((30 - (room.elapsedTime % 30)).toFixed(1))
+      nextPhaseIn: Number((30 - (room.elapsedTime % 30)).toFixed(1)),
+      stunTimer: Number(room.boss.stunTimer.toFixed(1)),
+      charging: room.boss.charging
+        ? {
+            remaining: Number(room.boss.charging.remaining.toFixed(1)),
+            maxTime: room.boss.charging.maxTime,
+            damageNeeded: room.boss.charging.damageNeeded,
+            damageTaken: room.boss.charging.damageTaken
+          }
+        : null
     },
     players: Array.from(room.players.values()).map((p) => ({
       id: p.id,
@@ -435,11 +554,9 @@ function tickRoom(room) {
   room.pendingEvents = [];
 }
 
-// === Express 與 WebSocket 伺服器 ===
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/shared', express.static(path.join(__dirname, 'shared')));
-
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
 
 const server = http.createServer(app);
@@ -482,7 +599,8 @@ wss.on('connection', (ws) => {
         classId: defaultClass,
         ws,
         shop: rollShopForClass(defaultClass),
-        stash: []
+        stash: [],
+        triggerCounter: 0
       };
 
       room.players.set(player.id, player);
@@ -519,14 +637,48 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'back_to_lobby') {
       currentRoom.status = 'lobby';
+      currentRoom.paused = false;
       currentRoom.boardItems = [];
       currentRoom.links = [];
       return;
     }
 
+    if (msg.type === 'toggle_pause') {
+      if (currentRoom.status !== 'playing') return;
+      currentRoom.paused = !currentRoom.paused;
+      currentRoom.pausedBy = currentRoom.paused ? currentPlayer.name : '';
+      return;
+    }
+
     if (currentRoom.status !== 'playing') return;
+    if (currentRoom.paused) {
+      sendError('遊戲暫停中，請先恢復戰鬥再進行操作');
+      return;
+    }
 
     switch (msg.type) {
+      case 'use_tactic': {
+        const key = msg.tactic;
+        const tDef = TACTICS_DEFS[key];
+        if (!tDef) return;
+        if (currentRoom.tacticCooldowns[key] > 0) {
+          return sendError(`${tDef.name} 冷卻中（剩餘 ${currentRoom.tacticCooldowns[key].toFixed(1)}s）`);
+        }
+        currentRoom.tacticCooldowns[key] = tDef.cooldown;
+        if (key === 'overdrive') {
+          currentRoom.overdriveRemaining = tDef.duration;
+          currentRoom.pendingEvents.push({ type: 'toast', text: `${currentPlayer.name} 發動「🔥 全力猛攻」！5秒內冷卻速度 +35%！` });
+        } else if (key === 'fortify') {
+          currentRoom.team.shield += 38;
+          currentRoom.metrics.totalShield += 38;
+          currentRoom.pendingEvents.push({ type: 'toast', text: `${currentPlayer.name} 發動「🛡️ 緊急鐵壁」！全隊獲得 +38 護盾！` });
+        } else if (key === 'breathe') {
+          currentRoom.team.stamina = Math.min(currentRoom.team.maxStamina, currentRoom.team.stamina + 45);
+          currentRoom.pendingEvents.push({ type: 'toast', text: `${currentPlayer.name} 發動「⚡ 戰術調息」！全隊恢復 +45 體力！` });
+        }
+        break;
+      }
+
       case 'refresh_shop': {
         if (currentRoom.gold < REFRESH_COST) return sendError('全隊金幣不足，無法刷新商店！');
         currentRoom.gold -= REFRESH_COST;
@@ -564,9 +716,10 @@ wss.on('connection', (ws) => {
           x,
           y,
           rotation,
+          ownerId: currentPlayer.id,
           ownerName: currentPlayer.name,
           ownerClassId: currentPlayer.classId,
-          removeLockRemaining: REMOVE_LOCK_DURATION, // 3 秒內不可拔出
+          removeLockRemaining: REMOVE_LOCK_DURATION,
           cdElapsed: 0,
           effectiveCooldown: def.cooldown,
           outOfStamina: false,
@@ -594,9 +747,10 @@ wss.on('connection', (ws) => {
           x,
           y,
           rotation,
+          ownerId: currentPlayer.id,
           ownerName: currentPlayer.name,
           ownerClassId: currentPlayer.classId,
-          removeLockRemaining: REMOVE_LOCK_DURATION, // 3 秒內不可拔出
+          removeLockRemaining: REMOVE_LOCK_DURATION,
           cdElapsed: 0,
           effectiveCooldown: def.cooldown,
           outOfStamina: false,
@@ -608,7 +762,6 @@ wss.on('connection', (ws) => {
       }
 
       case 'move_item': {
-        // 移動完全不需要冷卻，且保留原冷卻進度與拔出鎖定倒數
         const item = currentRoom.boardItems.find((it) => it.id === msg.itemId);
         if (!item) return;
         const x = Number(msg.x);
