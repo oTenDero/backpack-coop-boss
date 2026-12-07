@@ -7,11 +7,11 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 登入大廳 -->
-  <div id="lobby-overlay" class="overlay">
+  <!-- 1. 登入畫面 -->
+  <div id="login-overlay" class="overlay">
     <div class="lobby-card">
       <h1>⚔️ 背包戰爭：多人 Boss 戰</h1>
-      <p class="subtitle">1～8 人即時共用 10×14 大背包，合力擊敗成長型 Boss</p>
+      <p class="subtitle">1～8 人即時共用 14×10 大背包，5 大職業協力討伐</p>
       <div class="form-group">
         <label for="input-name">玩家暱稱</label>
         <input id="input-name" type="text" maxlength="16" placeholder="輸入暱稱（例如：勇者小明）" />
@@ -20,18 +20,41 @@
         <label for="input-room">房間代碼</label>
         <input id="input-room" type="text" maxlength="12" value="BOSS01" placeholder="輸入相同代碼即可同房" />
       </div>
-      <button id="btn-join" class="btn-primary">加入戰場</button>
+      <button id="btn-join" class="btn-primary">進入房間大廳</button>
       <p id="lobby-error" class="error-text"></p>
+    </div>
+  </div>
+
+  <!-- 2. 房間等待與選職業大廳 -->
+  <div id="room-lobby" class="room-lobby hidden">
+    <div class="room-lobby-card">
+      <div class="room-lobby-header">
+        <div>
+          <h2>🏰 戰前大廳 — 房間：<span id="lobby-room-code" class="highlight">BOSS01</span></h2>
+          <p class="subtitle" style="margin:4px 0 0;">選擇你的職業（專屬 10 種職業道具池），所有人準備好即可開戰！</p>
+        </div>
+        <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">⚔️ 開始戰鬥</button>
+      </div>
+
+      <div class="lobby-section">
+        <h3>👥 房內已連線玩家（<span id="lobby-player-count">0</span> / 8）</h3>
+        <div id="lobby-players-list" class="lobby-players-grid"></div>
+      </div>
+
+      <div class="lobby-section">
+        <h3>🎭 選擇你的職業</h3>
+        <div id="class-select-grid" class="class-select-grid"></div>
+      </div>
+
       <div class="controls-hint">
-        <div><strong>操作提示：</strong>拖曳放置道具｜拖曳中按 <kbd>R</kbd> 或 <kbd>滑鼠右鍵</kbd> 順時針旋轉 90°</div>
-        <div>放置後有 <strong>2 秒鎖定時間</strong>，解鎖後自動運作並可再次移動或拖回暫存區</div>
+        <strong>操作規則：</strong>拖曳放置道具｜拖曳中按 <kbd>R</kbd> 或 <kbd>滑鼠右鍵</kbd> 旋轉 90°｜
+        <strong>背包內移動完全免冷卻</strong>｜剛放入的道具需等待 <strong>3 秒</strong>才可拔回暫存區
       </div>
     </div>
   </div>
 
-  <!-- 主遊戲畫面 -->
+  <!-- 3. 主戰鬥畫面 -->
   <div id="game-container" class="hidden">
-    <!-- 頂部狀態列：Boss 與隊伍 -->
     <header class="top-hud">
       <div class="hud-box boss-box">
         <div class="hud-title">
@@ -41,13 +64,11 @@
         </div>
         <div class="bar-wrap hp-bar-wrap">
           <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
-          <span id="boss-hp-text" class="bar-text">2800 / 2800</span>
+          <span id="boss-hp-text" class="bar-text">3200 / 3200</span>
         </div>
         <div class="boss-atk-row">
           <span>攻擊力: <strong id="boss-atk-dmg">18</strong></span>
-          <div class="mini-bar-wrap">
-            <div id="boss-atk-fill" class="bar-fill atk-fill"></div>
-          </div>
+          <div class="mini-bar-wrap"><div id="boss-atk-fill" class="bar-fill atk-fill"></div></div>
           <span id="boss-atk-cd">3.5s</span>
         </div>
       </div>
@@ -60,6 +81,7 @@
         </div>
         <div class="players-row" id="hud-players"></div>
         <div class="room-actions">
+          <button id="btn-back-lobby" class="btn-secondary">返回大廳</button>
           <button id="btn-restart" class="btn-secondary">重新開局</button>
         </div>
       </div>
@@ -71,7 +93,7 @@
         </div>
         <div class="bar-wrap hp-bar-wrap">
           <div id="team-hp-fill" class="bar-fill team-hp-fill"></div>
-          <span id="team-hp-text" class="bar-text">HP 250 / 250</span>
+          <span id="team-hp-text" class="bar-text">HP 280 / 280</span>
         </div>
         <div class="bar-wrap stamina-bar-wrap">
           <div id="team-stamina-fill" class="bar-fill stamina-fill"></div>
@@ -80,13 +102,24 @@
       </div>
     </header>
 
-    <!-- 中央共用 10x14 背包 Canvas -->
+    <!-- 即時團隊數據統計列 -->
+    <section class="metrics-bar">
+      <div class="metric-item"><span class="muted">當前 DPS</span><strong id="m-dps" style="color:#fb923c;">0.0</strong></div>
+      <div class="metric-item"><span class="muted">當前每秒回血</span><strong id="m-hps" style="color:#4ade80;">0.0</strong></div>
+      <div class="metric-item"><span class="muted">當前每秒護盾</span><strong id="m-sps" style="color:#60a5fa;">0.0</strong></div>
+      <div class="metric-divider"></div>
+      <div class="metric-item"><span class="muted">總傷害</span><strong id="m-total-dmg">0</strong></div>
+      <div class="metric-item"><span class="muted">總治療</span><strong id="m-total-heal">0</strong></div>
+      <div class="metric-item"><span class="muted">總護盾</span><strong id="m-total-shield">0</strong></div>
+    </section>
+
+    <!-- 中央共用 14x10 背包 -->
     <main class="board-section">
       <div class="board-header">
-        <span>🎒 全隊共用大背包（14 × 10）— 拖曳中按 <kbd>R</kbd> 或 <kbd>右鍵</kbd> 旋轉</span>
+        <span>🎒 全隊共用大背包（14 × 10）— <strong>移動免冷卻</strong>｜放入 3 秒後可拔出｜<kbd>R</kbd> / <kbd>右鍵</kbd> 旋轉</span>
         <span id="toast-msg" class="toast-msg"></span>
       </div>
-      <div class="canvas-wrapper" id="canvas-wrapper">
+      <div class="canvas-wrapper">
         <canvas id="board-canvas"></canvas>
       </div>
     </main>
@@ -95,7 +128,7 @@
     <footer class="bottom-panel">
       <section class="panel-card shop-panel">
         <div class="panel-header">
-          <h3>🛒 個人商店（可直接拖入背包，或點擊買進暫存區）</h3>
+          <h3>🛒 個人職業商店（<span id="my-class-badge">-</span>）</h3>
           <button id="btn-refresh" class="btn-gold">刷新商店 (2💰)</button>
         </div>
         <div id="shop-list" class="item-slots"></div>
@@ -103,7 +136,7 @@
 
       <section class="panel-card stash-panel" id="stash-dropzone">
         <div class="panel-header">
-          <h3>📦 個人暫存區（拖曳放入背包 / 從背包拖回至此 / 右鍵賣出半價）</h3>
+          <h3>📦 個人暫存區（拖入背包 / 拖回拔出 / 右鍵半價賣出）</h3>
           <span id="stash-count" class="muted">0 / 12</span>
         </div>
         <div id="stash-list" class="item-slots stash-slots"></div>
@@ -111,12 +144,10 @@
     </footer>
   </div>
 
-  <!-- 懸停提示框 -->
   <div id="tooltip" class="tooltip hidden"></div>
-
-  <!-- 結果橫幅 -->
   <div id="banner" class="banner hidden"></div>
 
+  <script src="/shared/classesAndItems.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
