@@ -1,5 +1,6 @@
 (() => {
   const { CLASSES, ITEM_DEFS, CLASS_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
+  const { drawItemGraphic, getItemSpriteDataUrl } = window.ItemSprites;
 
   const CELL_SIZE = 48;
   let GRID_COLS = 14;
@@ -133,7 +134,6 @@
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
   }
 
-  // === 大廳 5 職業卡片 ===
   function initClassCards() {
     classSelectGridEl.innerHTML = '';
     for (const cls of Object.values(CLASSES)) {
@@ -152,7 +152,6 @@
   }
   initClassCards();
 
-  // === WebSocket 連線 ===
   function connectAndJoin() {
     const name = inputName.value.trim() || `勇者${Math.floor(Math.random() * 90 + 10)}`;
     const room = inputRoom.value.trim().toUpperCase() || 'BOSS01';
@@ -238,7 +237,7 @@
   function processEvents(events) {
     for (const ev of events) {
       if (ev.type === 'trigger') {
-        itemTriggerAnim.set(ev.itemId, 0.32);
+        itemTriggerAnim.set(ev.itemId, 0.35);
         const it = gameState.boardItems.find((i) => i.id === ev.itemId);
         if (it) {
           const pos = getItemCenterPx(it);
@@ -248,7 +247,7 @@
           if (ev.shield > 0) { parts.push(`+${ev.shield}盾`); if (!ev.dmg) color = '#60a5fa'; }
           if (ev.heal > 0) { parts.push(`+${ev.heal}HP`); if (!ev.dmg) color = '#4ade80'; }
           if (ev.stamGain > 0) { parts.push(`+${ev.stamGain}體`); if (!ev.dmg && !ev.heal) color = '#facc15'; }
-          if (parts.length) spawnFloatingText(pos.x, pos.y - 10, parts.join(' '), color);
+          if (parts.length) spawnFloatingText(pos.x, pos.y - 12, parts.join(' '), color);
         }
       } else if (ev.type === 'boss_attack') {
         bossShakeTimer = 0.28;
@@ -274,7 +273,6 @@
     document.getElementById('boss-atk-fill').style.width = `${Math.min(100, (boss.attackTimer / boss.attackInterval) * 100)}%`;
     document.getElementById('boss-atk-cd').textContent = `${boss.attackInterval}s`;
 
-    // Boss 蓄力打斷條
     const chargeBox = document.getElementById('boss-charge-box');
     if (boss.charging) {
       chargeBox.classList.remove('hidden');
@@ -289,15 +287,14 @@
     document.getElementById('hud-time').textContent = `${gameState.elapsedTime.toFixed(1)}s`;
     document.getElementById('hud-gold').textContent = gameState.gold;
 
-    // 暫停按鈕狀態
+    // 暫停狀態顯示（保留當前 drag，允許繼續操作商店與背包）
     if (gameState.paused) {
-      btnPause.textContent = '▶️ 繼續 (Space)';
+      btnPause.textContent = '▶️ 繼續戰鬥 (Space)';
       btnPause.classList.add('paused');
       pauseBadgeEl.classList.remove('hidden');
-      pauseBadgeEl.textContent = `⏸️ ${gameState.pausedBy || '玩家'} 暫停了戰鬥 — 移動滑鼠可查看道具詳細數值（按 Space 繼續）`;
-      if (drag) drag = null;
+      pauseBadgeEl.textContent = `⏸️ ${gameState.pausedBy || '玩家'} 暫停了戰鬥 — 可自由買商店、擺放與調整陣型（Space 繼續）`;
     } else {
-      btnPause.textContent = '⏸️ 暫停 (Space)';
+      btnPause.textContent = '⏸️ 暫停戰鬥 (Space)';
       btnPause.classList.remove('paused');
       pauseBadgeEl.classList.add('hidden');
     }
@@ -313,7 +310,6 @@
     document.getElementById('m-sps').textContent = metrics.sps.toFixed(1);
     document.getElementById('m-total-dmg').textContent = metrics.totalDamage;
 
-    // 戰術指令按鈕更新
     updateTacticBtn(btnTacOverdrive, '🔥 全力猛攻', tacticCooldowns.overdrive, gameState.overdriveRemaining > 0);
     updateTacticBtn(btnTacFortify, '🛡️ 緊急鐵壁', tacticCooldowns.fortify, false);
     updateTacticBtn(btnTacBreathe, '⚡ 戰術調息', tacticCooldowns.breathe, false);
@@ -331,6 +327,11 @@
 
   function updateTacticBtn(btn, label, cd, isActive) {
     btn.classList.toggle('active', isActive);
+    if (gameState.paused) {
+      btn.disabled = true;
+      btn.textContent = cd > 0 ? `${label} (${cd}s)` : label;
+      return;
+    }
     if (isActive) {
       btn.disabled = true;
       btn.textContent = `${label} (${gameState.overdriveRemaining}s)`;
@@ -368,6 +369,7 @@
     shopListEl.innerHTML = '';
     meState.shop.forEach((slot, idx) => {
       const def = ITEM_DEFS[slot.key];
+      const spriteUrl = getItemSpriteDataUrl(slot.key);
       const card = document.createElement('div');
       card.className = `item-card ${slot.bought ? 'bought' : ''}`;
       card.innerHTML = `
@@ -375,15 +377,17 @@
           <span style="color:${def.color}">${def.name}</span>
           <span class="item-price">${def.cost}💰</span>
         </div>
-        ${buildMiniShapeHtml(def)}
+        <div class="item-card-visual">
+          <img class="item-sprite-img" src="${spriteUrl}" alt="${def.name}" />
+          ${buildMiniShapeHtml(def)}
+        </div>
         <div class="item-card-meta">
-          ${def.cooldown > 0 ? `CD ${def.cooldown}s` : '純被動增益'}
+          ${def.cooldown > 0 ? `CD ${def.cooldown}s` : '純被動飾品'}
           ${def.staminaCost > 0 ? `｜體力 ${def.staminaCost}` : ''}
         </div>
       `;
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || slot.bought) return;
-        if (gameState && gameState.paused) return showToast('暫停中無法購買或拖曳');
         e.preventDefault();
         drag = { source: 'shop', shopIndex: idx, key: slot.key, rotation: 0, startX: e.clientX, startY: e.clientY, moved: false };
       });
@@ -397,6 +401,7 @@
     stashListEl.innerHTML = '';
     meState.stash.forEach((st) => {
       const def = ITEM_DEFS[st.key];
+      const spriteUrl = getItemSpriteDataUrl(st.key);
       const card = document.createElement('div');
       card.className = 'item-card';
       card.innerHTML = `
@@ -404,17 +409,19 @@
           <span style="color:${def.color}">${def.name}</span>
           <span class="muted">賣${Math.floor(def.cost / 2)}💰</span>
         </div>
-        ${buildMiniShapeHtml(def)}
+        <div class="item-card-visual">
+          <img class="item-sprite-img" src="${spriteUrl}" alt="${def.name}" />
+          ${buildMiniShapeHtml(def)}
+        </div>
       `;
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
-        if (gameState && gameState.paused) return showToast('暫停中無法拖曳');
         e.preventDefault();
         drag = { source: 'stash', stashId: st.id, key: st.key, rotation: 0, startX: e.clientX, startY: e.clientY, moved: false };
       });
       card.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        if (!drag && gameState && !gameState.paused) sendMsg({ type: 'sell_stash', stashId: st.id });
+        if (!drag) sendMsg({ type: 'sell_stash', stashId: st.id });
       });
       card.addEventListener('mouseenter', (e) => showDefTooltip(def, e.clientX, e.clientY));
       card.addEventListener('mousemove', (e) => moveTooltip(e.clientX, e.clientY));
@@ -451,10 +458,9 @@
   }
   function hideTooltip() { tooltipEl.classList.add('hidden'); }
 
-  // === 互動控制 ===
+  // === 互動控制（暫停時完全開放拖曳、擺放、移動、購買） ===
   canvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || !gameState || gameState.status !== 'playing') return;
-    if (gameState.paused) return showToast('暫停中無法移動道具（按 Space 繼續）');
     const pos = getCanvasGridPos(e.clientX, e.clientY);
     if (!pos.inside) return;
     const item = findBoardItemAt(pos.gx, pos.gy);
@@ -590,7 +596,7 @@
       }
     }
 
-    // 2. 道具
+    // 2. 道具（含角色揮舞裝備 / 飾品圖像）
     const itemById = new Map();
     for (const it of gameState.boardItems) {
       itemById.set(it.id, it);
@@ -631,7 +637,7 @@
       ctx.restore();
     }
 
-    // 5. 拖曳預覽
+    // 5. 拖曳預覽（同時預覽角色與裝備）
     if (drag) {
       const pos = getCanvasGridPos(mouseClientX, mouseClientY);
       if (pos.inside) {
@@ -639,15 +645,19 @@
         const valid = canPlaceClient(drag.key, pos.gx, pos.gy, drag.rotation, ignoreId);
         const { cells, stars } = getRotatedGeometry(drag.key, drag.rotation);
         drawStars(pos.gx, pos.gy, stars, valid ? '#fde047' : '#fca5a5');
+        let sx = 0, sy = 0;
         for (const c of cells) {
           const tx = pos.gx + c.x;
           const ty = pos.gy + c.y;
+          sx += (tx + 0.5) * CELL_SIZE;
+          sy += (ty + 0.5) * CELL_SIZE;
           ctx.fillStyle = valid ? 'rgba(34, 197, 94, 0.45)' : 'rgba(239, 68, 68, 0.5)';
           ctx.fillRect(tx * CELL_SIZE + 2, ty * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4);
           ctx.strokeStyle = valid ? '#4ade80' : '#f87171';
           ctx.lineWidth = 2;
           ctx.strokeRect(tx * CELL_SIZE + 2, ty * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4);
         }
+        drawItemGraphic(ctx, ITEM_DEFS[drag.key], sx / cells.length, sy / cells.length, 0.95, 0);
       }
     }
 
@@ -694,19 +704,17 @@
     if (!def) return;
     const { cells } = getRotatedGeometry(item.key, item.rotation);
     const anim = itemTriggerAnim.get(item.id) || 0;
+    const swingProgress = anim > 0 ? 1 - anim / 0.35 : 0;
     const center = getItemCenterPx(item);
 
     ctx.save();
     ctx.globalAlpha = alpha;
 
     if (anim > 0) {
-      const progress = anim / 0.32;
-      const shakeX = Math.sin(progress * Math.PI * 6) * 4 * progress;
-      const shakeY = -Math.sin(progress * Math.PI) * 4;
-      const scale = 1 + Math.sin(progress * Math.PI) * 0.08;
-      ctx.translate(center.x + shakeX, center.y + shakeY);
-      ctx.scale(scale, scale);
-      ctx.translate(-center.x, -center.y);
+      const progress = anim / 0.35;
+      const shakeX = Math.sin(progress * Math.PI * 6) * 3.5 * progress;
+      const shakeY = -Math.sin(progress * Math.PI) * 3.5;
+      ctx.translate(shakeX, shakeY);
     }
 
     const effCd = item.effectiveCooldown || def.cooldown;
@@ -718,19 +726,23 @@
       const innerX = px + 2, innerY = py + 2, size = CELL_SIZE - 4;
 
       if (def.cooldown > 0) {
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = '#252f44';
         ctx.fillRect(innerX, innerY, size, size);
 
         const fillH = size * ratio;
         ctx.fillStyle = def.color;
+        ctx.globalAlpha = alpha * 0.55;
         ctx.fillRect(innerX, innerY + (size - fillH), size, fillH);
+        ctx.globalAlpha = alpha;
       } else {
         ctx.fillStyle = def.color;
+        ctx.globalAlpha = alpha * 0.45;
         ctx.fillRect(innerX, innerY, size, size);
+        ctx.globalAlpha = alpha;
       }
 
       if (anim > 0) {
-        ctx.fillStyle = `rgba(255, 255, 255, ${(anim / 0.32) * 0.7})`;
+        ctx.fillStyle = `rgba(255, 255, 255, ${(anim / 0.35) * 0.55})`;
         ctx.fillRect(innerX, innerY, size, size);
       }
 
@@ -739,26 +751,27 @@
       ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
     }
 
+    // 繪製中央圖像（武器/盾/藥水 = Q版小人揮舞裝備；被動 = 純飾品）
+    const spriteScale = cells.length >= 4 ? 1.15 : 0.92;
+    drawItemGraphic(ctx, def, center.x, center.y - 3, spriteScale, swingProgress);
+
+    // 底部簡短名稱與鎖定/體力提示
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = 'bold 11px Microsoft JhengHei, sans-serif';
+    ctx.font = 'bold 10px Microsoft JhengHei, sans-serif';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(def.name, center.x + 1, center.y - 5);
+    ctx.fillText(def.name, center.x + 1, center.y + 16);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(def.name, center.x, center.y - 6);
+    ctx.fillText(def.name, center.x, center.y + 15);
 
     if (item.outOfStamina) {
       ctx.font = 'bold 10px Microsoft JhengHei, sans-serif';
       ctx.fillStyle = '#fca5a5';
-      ctx.fillText('體力不足', center.x, center.y + 9);
+      ctx.fillText('缺體力', center.x, center.y - 16);
     } else if (item.removeLockRemaining > 0) {
-      ctx.font = 'bold 10px sans-serif';
+      ctx.font = 'bold 9px sans-serif';
       ctx.fillStyle = '#fde047';
-      ctx.fillText(`🔒${item.removeLockRemaining.toFixed(1)}s`, center.x, center.y + 9);
-    } else if (def.cooldown === 0) {
-      ctx.font = '10px Microsoft JhengHei, sans-serif';
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillText('被動增益', center.x, center.y + 9);
+      ctx.fillText(`🔒${item.removeLockRemaining.toFixed(1)}s`, center.x, center.y - 16);
     }
 
     ctx.restore();
