@@ -18,11 +18,10 @@ const REFRESH_COST = 2;
 
 const CLASS_IDS = Object.keys(CLASSES);
 
-// 全隊戰術指令定義
 const TACTICS_DEFS = {
-  overdrive: { key: 'overdrive', name: '🔥 全力猛攻', cooldown: 28, duration: 5.0, desc: '5秒內全隊道具冷卻速度 +35%，但體力消耗 +20%' },
-  fortify: { key: 'fortify', name: '🛡️ 緊急鐵壁', cooldown: 24, duration: 0, desc: '立即為全隊附加 38 點護盾' },
-  breathe: { key: 'breathe', name: '⚡ 戰術調息', cooldown: 24, duration: 0, desc: '立即為全隊恢復 45 點體力' }
+  overdrive: { key: 'overdrive', name: '🔥 全力猛攻', cooldown: 28, duration: 5.0 },
+  fortify: { key: 'fortify', name: '🛡️ 緊急鐵壁', cooldown: 24, duration: 0 },
+  breathe: { key: 'breathe', name: '⚡ 戰術調息', cooldown: 24, duration: 0 }
 };
 
 function getOccupiedCells(item) {
@@ -72,20 +71,17 @@ const rooms = new Map();
 function createRoom(code) {
   const pipeline = new StatPipeline();
 
-  // 1. 道具鄰接加成
   pipeline.registerProvider('adjacency', (ctx) => {
     if (!ctx.item || !ctx.item.adjMods) return [];
     return ctx.item.adjMods;
   });
 
-  // 2. 職業被動
   pipeline.registerProvider('class_passive', (ctx) => {
     const cls = CLASSES[ctx.ownerClassId];
     if (!cls || typeof cls.passiveMods !== 'function') return [];
     return cls.passiveMods(ctx);
   });
 
-  // 3. 全隊戰術指令增益（示範外部系統無痛接入 StatPipeline）
   pipeline.registerProvider('team_tactics', (ctx) => {
     if (ctx.room && ctx.room.overdriveRemaining > 0) {
       return [
@@ -99,7 +95,7 @@ function createRoom(code) {
   return {
     code,
     statPipeline: pipeline,
-    status: 'lobby', // 'lobby' | 'playing' | 'victory' | 'defeat'
+    status: 'lobby',
     paused: false,
     pausedBy: '',
     players: new Map(),
@@ -262,10 +258,10 @@ function getLiveMetrics(room) {
 function tickRoom(room) {
   if (room.players.size === 0) return;
 
+  // 僅在「進行中且未暫停」時推進戰鬥時間與冷卻
   if (room.status === 'playing' && !room.paused) {
     room.elapsedTime += DT;
 
-    // 1. 被動金幣與戰術指令冷卻
     room.passiveGoldTimer += DT;
     if (room.passiveGoldTimer >= 1.0) {
       room.passiveGoldTimer -= 1.0;
@@ -280,7 +276,6 @@ function tickRoom(room) {
       }
     }
 
-    // 2. Boss 階段成長（每 30 秒）
     const newPhase = Math.floor(room.elapsedTime / 30) + 1;
     if (newPhase > room.boss.phase) {
       room.boss.phase = newPhase;
@@ -292,13 +287,11 @@ function tickRoom(room) {
       });
     }
 
-    // 3. 體力恢復
     room.team.stamina = Math.min(
       room.team.maxStamina,
       room.team.stamina + room.team.staminaRegen * DT
     );
 
-    // 4. 道具拔出鎖定與獨立冷卻結算
     for (const item of room.boardItems) {
       if (item.removeLockRemaining > 0) {
         item.removeLockRemaining = Math.max(0, item.removeLockRemaining - DT);
@@ -336,7 +329,6 @@ function tickRoom(room) {
         let heal = def.heal > 0 ? Math.round(room.statPipeline.evaluate('heal', def.heal, ctx)) : 0;
         let stamGain = def.staminaGain > 0 ? Math.round(room.statPipeline.evaluate('staminaGain', def.staminaGain, ctx)) : 0;
 
-        // 職業專屬觸發被動（每個職業自己的回血手段）
         const ownerPlayer = room.players.get(item.ownerId);
         const clsDef = CLASSES[item.ownerClassId];
         if (clsDef && typeof clsDef.onTrigger === 'function') {
@@ -411,7 +403,6 @@ function tickRoom(room) {
       }
     }
 
-    // 5. Boss 行動（暈眩 / 蓄力打斷 / 普通攻擊）
     if (room.status === 'playing') {
       if (room.boss.stunTimer > 0) {
         room.boss.stunTimer = Math.max(0, room.boss.stunTimer - DT);
@@ -469,7 +460,7 @@ function tickRoom(room) {
     }
   }
 
-  // 6. 廣播狀態
+  // 廣播狀態（暫停時仍即時廣播商店與擺放變動）
   const sharedState = {
     code: room.code,
     status: room.status,
@@ -651,13 +642,11 @@ wss.on('connection', (ws) => {
     }
 
     if (currentRoom.status !== 'playing') return;
-    if (currentRoom.paused) {
-      sendError('遊戲暫停中，請先恢復戰鬥再進行操作');
-      return;
-    }
 
+    // 暫停時僅擋住主動戰鬥指令，商店、暫存區、背包擺放移動全部照常運作！
     switch (msg.type) {
       case 'use_tactic': {
+        if (currentRoom.paused) return sendError('戰鬥暫停中，恢復戰鬥後才能施放戰術指令');
         const key = msg.tactic;
         const tDef = TACTICS_DEFS[key];
         if (!tDef) return;
