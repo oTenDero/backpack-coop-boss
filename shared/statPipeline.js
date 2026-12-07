@@ -7,15 +7,6 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   /**
    * 統一數值計算管線 (Modifier Pipeline)
-   * 所有系統（職業被動、鄰接加成、未來的天賦1、天賦2、聖物...）
-   * 只要透過 registerProvider 註冊，戰鬥核心永遠不用修改公式。
-   *
-   * Modifier 格式：
-   * {
-   *   stat: 'damage' | 'heal' | 'shield' | 'staminaGain' | 'staminaCost' | 'cooldownSpeed',
-   *   op: 'add' | 'pctAdd' | 'mul',
-   *   value: number
-   * }
    * 結算公式：(base + sum(add)) * Math.max(0.1, 1 + sum(pctAdd)) * product(mul)
    */
   class StatPipeline {
