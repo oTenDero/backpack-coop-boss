@@ -10,8 +10,8 @@
   <!-- 1. 登入畫面 -->
   <div id="login-overlay" class="overlay">
     <div class="lobby-card">
-      <h1>⚔️ 背包戰爭：多人 Boss 戰</h1>
-      <p class="subtitle">1～8 人即時共用 14×10 大背包，5 大職業皆有專屬回血手段</p>
+      <h1>⚔️ 背包戰爭：四聖殿 Boss 戰</h1>
+      <p class="subtitle">1～8 人即時共用 14×10 大背包，連闖四大超強 Boss</p>
       <div class="form-group">
         <label for="input-name">玩家暱稱</label>
         <input id="input-name" type="text" maxlength="16" placeholder="輸入暱稱（例如：勇者小明）" />
@@ -25,15 +25,15 @@
     </div>
   </div>
 
-  <!-- 2. 房間等待與選職業大廳 -->
+  <!-- 2. 房間等待、選關卡與選職業大廳 -->
   <div id="room-lobby" class="room-lobby hidden">
     <div class="room-lobby-card">
       <div class="room-lobby-header">
         <div>
           <h2>🏰 戰前大廳 — 房間：<span id="lobby-room-code" class="highlight">BOSS01</span></h2>
-          <p class="subtitle" style="margin:4px 0 0;">所有職業都有獨立回血被動，可自由搭配喜歡的流派！</p>
+          <p class="subtitle" style="margin:4px 0 0;">過關後可保留目前背包陣型與金幣直接挑戰下一關！</p>
         </div>
-        <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">⚔️ 開始戰鬥</button>
+        <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">⚔️ 開始討伐</button>
       </div>
 
       <div class="lobby-section">
@@ -42,13 +42,18 @@
       </div>
 
       <div class="lobby-section">
-        <h3>🎭 選擇你的職業</h3>
+        <h3>🔥 選擇起始關卡（難度極高，建議從第 1 關連戰累積裝備）</h3>
+        <div id="stage-select-grid" class="stage-select-grid"></div>
+      </div>
+
+      <div class="lobby-section">
+        <h3>🎭 選擇你的職業（皆具備獨立回血手段）</h3>
         <div id="class-select-grid" class="class-select-grid"></div>
       </div>
 
       <div class="controls-hint">
         <strong>操作提示：</strong>拖曳放置道具｜<kbd>R</kbd> 或 <kbd>右鍵</kbd> 旋轉 90°｜<kbd>Space</kbd> 暫停戰鬥（暫停時仍可買商店與調陣）｜
-        <strong>背包內移動完全免冷卻</strong>｜剛放入的道具需等待 <strong>3 秒</strong>才可拔回暫存區
+        <strong>背包內移動完全免冷卻</strong>｜放入 <strong>3 秒</strong>後可拔回暫存區
       </div>
     </div>
   </div>
@@ -56,44 +61,55 @@
   <!-- 3. 主戰鬥畫面 -->
   <div id="game-container" class="hidden">
     <header class="top-hud">
+      <!-- Boss 資訊與動態兇猛立繪 -->
       <div class="hud-box boss-box">
-        <div class="hud-title">
-          <span id="boss-name">深淵鍛造巨像</span>
-          <span class="badge phase-badge" id="boss-phase">階段 1</span>
-          <span class="muted" id="phase-timer">下一階段: 30.0s</span>
+        <div class="boss-main-flex">
+          <canvas id="boss-portrait" class="boss-portrait" width="84" height="84"></canvas>
+          <div class="boss-info-col">
+            <div class="hud-title">
+              <span><span class="stage-tag" id="boss-stage-tag">第1關</span> <span id="boss-name">熔岩鍛造巨像</span></span>
+              <span class="badge phase-badge" id="boss-phase">階段 1</span>
+            </div>
+            <div class="bar-wrap hp-bar-wrap">
+              <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
+              <span id="boss-hp-text" class="bar-text">5500 / 5500</span>
+            </div>
+            <div class="boss-atk-row">
+              <span>攻擊: <strong id="boss-atk-dmg">24</strong></span>
+              <div class="mini-bar-wrap"><div id="boss-atk-fill" class="bar-fill atk-fill"></div></div>
+              <span id="boss-atk-cd">3.2s</span>
+              <span class="muted" id="phase-timer">強化: 25.0s</span>
+            </div>
+            <div id="boss-trait-text" class="boss-trait-text">【重裝熔甲】每次受到的傷害減免 2 點</div>
+          </div>
         </div>
-        <div class="bar-wrap hp-bar-wrap">
-          <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
-          <span id="boss-hp-text" class="bar-text">3400 / 3400</span>
-        </div>
-        <div class="boss-atk-row">
-          <span>攻擊: <strong id="boss-atk-dmg">18</strong></span>
-          <div class="mini-bar-wrap"><div id="boss-atk-fill" class="bar-fill atk-fill"></div></div>
-          <span id="boss-atk-cd">3.5s</span>
-        </div>
+
         <div id="boss-charge-box" class="boss-charge-box hidden">
           <div class="charge-header">
             <span id="boss-charge-label">⚠️ 毀滅蓄力中！</span>
-            <span id="boss-charge-progress">0 / 120</span>
+            <span id="boss-charge-progress">0 / 130</span>
           </div>
           <div class="mini-bar-wrap"><div id="boss-charge-fill" class="bar-fill charge-fill"></div></div>
         </div>
       </div>
 
+      <!-- 房間與進度控制 -->
       <div class="hud-box room-box">
         <div class="room-meta">
           <span>房間: <strong id="hud-room-code">-</strong></span>
           <span>時間: <strong id="hud-time">0.0s</strong></span>
-          <span class="gold-display">💰 <strong id="hud-gold">30</strong></span>
+          <span class="gold-display">💰 <strong id="hud-gold">32</strong></span>
         </div>
         <div class="players-row" id="hud-players"></div>
         <div class="room-actions">
-          <button id="btn-pause" class="btn-pause">⏸️ 暫停戰鬥 (Space)</button>
+          <button id="btn-next-stage" class="btn-next-stage hidden">🔥 挑戰下一關</button>
+          <button id="btn-pause" class="btn-pause">⏸️ 暫停 (Space)</button>
           <button id="btn-back-lobby" class="btn-secondary">大廳</button>
-          <button id="btn-restart" class="btn-secondary">重開</button>
+          <button id="btn-restart" class="btn-secondary">重開本關</button>
         </div>
       </div>
 
+      <!-- 全隊狀態 -->
       <div class="hud-box team-box">
         <div class="hud-title">
           <span>🛡️ 全隊狀態</span>
@@ -101,7 +117,7 @@
         </div>
         <div class="bar-wrap hp-bar-wrap">
           <div id="team-hp-fill" class="bar-fill team-hp-fill"></div>
-          <span id="team-hp-text" class="bar-text">HP 280 / 280</span>
+          <span id="team-hp-text" class="bar-text">HP 300 / 300</span>
         </div>
         <div class="bar-wrap stamina-bar-wrap">
           <div id="team-stamina-fill" class="bar-fill stamina-fill"></div>
@@ -110,6 +126,7 @@
       </div>
     </header>
 
+    <!-- 數據統計與全隊戰術指令 -->
     <section class="metrics-bar">
       <div class="metrics-group">
         <div class="metric-item"><span class="muted">DPS</span><strong id="m-dps" style="color:#fb923c;">0.0</strong></div>
@@ -124,6 +141,7 @@
       </div>
     </section>
 
+    <!-- 中央共用 14x10 背包 -->
     <main class="board-section">
       <div class="board-header">
         <span>🎒 全隊共用大背包（14 × 10）— <strong>暫停時仍可購買商店與調整陣型</strong>｜移動免冷卻｜3 秒後可拔出</span>
@@ -131,10 +149,11 @@
       </div>
       <div class="canvas-wrapper">
         <canvas id="board-canvas"></canvas>
-        <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（按 Space 繼續）</div>
+        <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（Space 繼續）</div>
       </div>
     </main>
 
+    <!-- 下方個人商店與暫存區 -->
     <footer class="bottom-panel">
       <section class="panel-card shop-panel">
         <div class="panel-header">
