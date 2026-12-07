@@ -1,5 +1,5 @@
 (() => {
-  const { STAGES, CLASSES, ITEM_DEFS, CLASS_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
+  const { STATUS_DEFS, STAGES, CLASSES, ITEM_DEFS, CLASS_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
   const { drawItemGraphic, getItemSpriteDataUrl, drawBossPortrait } = window.ItemSprites;
 
   const CELL_SIZE = 48;
@@ -41,6 +41,8 @@
 
   const bossPortraitCanvas = document.getElementById('boss-portrait');
   const bossPortraitCtx = bossPortraitCanvas.getContext('2d');
+  const bossDebuffsRowEl = document.getElementById('boss-debuffs-row');
+  const teamBuffsRowEl = document.getElementById('team-buffs-row');
 
   const canvas = document.getElementById('board-canvas');
   const ctx = canvas.getContext('2d');
@@ -122,7 +124,7 @@
   function showToast(msg) {
     toastMsgEl.textContent = msg;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastMsgEl.textContent = ''; }, 2600);
+    toastTimer = setTimeout(() => { toastMsgEl.textContent = ''; }, 2800);
   }
 
   function showBanner(msg) {
@@ -140,7 +142,6 @@
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
   }
 
-  // === 大廳 4 關卡卡片 ===
   function initStageCards() {
     stageSelectGridEl.innerHTML = '';
     for (const st of Object.values(STAGES)) {
@@ -157,7 +158,7 @@
       info.className = 'stage-card-info';
       info.innerHTML = `
         <div class="stage-card-title" style="color:${st.themeColor}">第 ${st.stage} 關：${st.name}</div>
-        <div class="stage-card-stats">HP ${st.hp} ｜ 攻 ${st.attackDamage} (${st.attackInterval}s)</div>
+        <div class="stage-card-stats">HP ${st.hp} ｜ 攻 ${st.attackDamage} ｜ 淨化 ${st.cleanseInterval}s</div>
         <div class="stage-card-desc">${st.traitDesc}</div>
       `;
 
@@ -168,7 +169,6 @@
     }
   }
 
-  // === 大廳 5 職業卡片 ===
   function initClassCards() {
     classSelectGridEl.innerHTML = '';
     for (const cls of Object.values(CLASSES)) {
@@ -179,7 +179,7 @@
       card.innerHTML = `
         <div class="class-card-head" style="color:${cls.color}">${cls.icon} ${cls.name}</div>
         <div class="class-passive">被動：${cls.passiveDesc}</div>
-        <div class="class-items-preview"><strong>10 件專屬道具：</strong><br/>${names}</div>
+        <div class="class-items-preview"><strong>30 件專屬道具池：</strong><br/>${names}</div>
       `;
       card.addEventListener('click', () => sendMsg({ type: 'select_class', classId: cls.id }));
       classSelectGridEl.appendChild(card);
@@ -188,7 +188,6 @@
   initStageCards();
   initClassCards();
 
-  // === WebSocket 連線 ===
   function connectAndJoin() {
     const name = inputName.value.trim() || `勇者${Math.floor(Math.random() * 90 + 10)}`;
     const room = inputRoom.value.trim().toUpperCase() || 'BOSS01';
@@ -289,12 +288,20 @@
           const pos = getItemCenterPx(it);
           const parts = [];
           let color = '#fb923c';
-          if (ev.dmg > 0) { parts.push(`-${ev.dmg}`); color = '#ff7b54'; }
+          if (ev.dmg > 0) {
+            const tag = ev.isBurst ? '💥引爆 ' : ev.isCrit ? '⚡暴擊 ' : '';
+            parts.push(`${tag}-${ev.dmg}`);
+            color = ev.isBurst ? '#f43f5e' : ev.isCrit ? '#fde047' : '#ff7b54';
+          }
           if (ev.shield > 0) { parts.push(`+${ev.shield}盾`); if (!ev.dmg) color = '#60a5fa'; }
           if (ev.heal > 0) { parts.push(`+${ev.heal}HP`); if (!ev.dmg) color = '#4ade80'; }
           if (ev.stamGain > 0) { parts.push(`+${ev.stamGain}體`); if (!ev.dmg && !ev.heal) color = '#facc15'; }
           if (parts.length) spawnFloatingText(pos.x, pos.y - 12, parts.join(' '), color);
         }
+      } else if (ev.type === 'dot_tick') {
+        spawnFloatingText(canvas.width * 0.25, 24, `☠️ 持續傷害 -${ev.amount}`, '#fb923c');
+      } else if (ev.type === 'regen_tick') {
+        spawnFloatingText(canvas.width * 0.75, 24, `🌿 再生 +${ev.amount} HP`, '#4ade80');
       } else if (ev.type === 'boss_regen') {
         spawnFloatingText(canvas.width / 2, 24, `Boss 再生 +${ev.amount} HP`, '#fb7185');
       } else if (ev.type === 'boss_attack') {
@@ -310,18 +317,34 @@
     }
   }
 
+  function renderStatusBadges(containerEl, statusMap, emptyText) {
+    const active = Object.entries(statusMap || {}).filter(([, count]) => count > 0);
+    if (active.length === 0) {
+      containerEl.innerHTML = `<span class="st-badge empty">${emptyText}</span>`;
+      return;
+    }
+    containerEl.innerHTML = active
+      .map(([id, count]) => {
+        const s = STATUS_DEFS[id];
+        if (!s) return '';
+        return `<span class="st-badge" style="border-color:${s.color};color:${s.color}" title="${s.desc}">${s.icon}${s.name} ×${count}</span>`;
+      })
+      .join('');
+  }
+
   function updateHUD() {
     const { boss, team, metrics, tacticCooldowns } = gameState;
     document.getElementById('boss-stage-tag').textContent = `第${boss.stage}關`;
     document.getElementById('boss-name').textContent = boss.name;
     document.getElementById('boss-phase').textContent = boss.stunTimer > 0 ? `💫 暈眩 ${boss.stunTimer}s` : `階段 ${boss.phase}`;
-    document.getElementById('phase-timer').textContent = `強化: ${boss.nextPhaseIn.toFixed(1)}s`;
     document.getElementById('boss-hp-fill').style.width = `${(boss.hp / boss.maxHp) * 100}%`;
     document.getElementById('boss-hp-text').textContent = `${boss.hp} / ${boss.maxHp}`;
     document.getElementById('boss-atk-dmg').textContent = boss.attackDamage;
     document.getElementById('boss-atk-fill').style.width = `${Math.min(100, (boss.attackTimer / boss.attackInterval) * 100)}%`;
-    document.getElementById('boss-atk-cd').textContent = `${boss.attackInterval}s`;
-    document.getElementById('boss-trait-text').textContent = boss.traitDesc || '';
+    document.getElementById('boss-cleanse-timer').textContent = `✨淨化: ${boss.cleanseIn}s`;
+
+    renderStatusBadges(bossDebuffsRowEl, gameState.bossDebuffs, 'Boss 無負面狀態');
+    renderStatusBadges(teamBuffsRowEl, gameState.teamBuffs, '全隊無增益狀態');
 
     const chargeBox = document.getElementById('boss-charge-box');
     if (boss.charging) {
@@ -333,7 +356,6 @@
       chargeBox.classList.add('hidden');
     }
 
-    // 過關後若還有下一關，顯示「挑戰下一關」按鈕
     if (gameState.status === 'victory' && boss.stage < 4) {
       btnNextStage.classList.remove('hidden');
       btnNextStage.textContent = `🔥 挑戰第 ${boss.stage + 1} 關`;
@@ -440,7 +462,7 @@
         </div>
         <div class="item-card-meta">
           ${def.cooldown > 0 ? `CD ${def.cooldown}s` : '純被動飾品'}
-          ${def.staminaCost > 0 ? `｜體力 ${def.staminaCost}` : ''}
+          ${def.staminaCost > 0 ? `｜體 ${def.staminaCost}` : ''}
         </div>
       `;
       card.addEventListener('mousedown', (e) => {
@@ -502,7 +524,7 @@
       </div>`;
     }
     tooltipEl.innerHTML = `
-      <div class="tooltip-title">${def.name}（${def.cost}💰）</div>
+      <div class="tooltip-title">${def.name}（${def.cost}💰｜${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}）</div>
       <div>${def.desc}</div>
       ${extra}
     `;
@@ -510,7 +532,7 @@
     moveTooltip(cx, cy);
   }
   function moveTooltip(cx, cy) {
-    tooltipEl.style.left = `${Math.min(window.innerWidth - 280, cx + 14)}px`;
+    tooltipEl.style.left = `${Math.min(window.innerWidth - 290, cx + 14)}px`;
     tooltipEl.style.top = `${Math.min(window.innerHeight - 150, cy + 14)}px`;
   }
   function hideTooltip() { tooltipEl.classList.add('hidden'); }
