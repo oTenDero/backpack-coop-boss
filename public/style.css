@@ -49,18 +49,20 @@ body {
 }
 .form-group input:focus { border-color: #f6c453; }
 
-.btn-primary, .btn-secondary, .btn-gold {
+.btn-primary, .btn-secondary, .btn-gold, .btn-pause, .btn-tactic {
   border: none;
   border-radius: 8px;
   padding: 10px 16px;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 0.08s ease, opacity 0.15s ease;
+  transition: transform 0.08s ease, opacity 0.15s ease, background 0.15s ease;
 }
-.btn-primary:active, .btn-secondary:active, .btn-gold:active { transform: scale(0.97); }
+.btn-primary:active, .btn-secondary:active, .btn-gold:active, .btn-pause:active, .btn-tactic:active { transform: scale(0.97); }
 .btn-primary { width: 100%; background: linear-gradient(135deg, #f6c453, #e08e26); color: #161920; font-size: 16px; }
-.btn-secondary { background: #2f3b52; color: #e2e8f0; padding: 6px 12px; font-size: 13px; }
+.btn-secondary { background: #2f3b52; color: #e2e8f0; padding: 6px 10px; font-size: 12px; }
 .btn-gold { background: #d99a26; color: #161920; padding: 6px 12px; font-size: 13px; }
+.btn-pause { background: #0284c7; color: #fff; padding: 6px 12px; font-size: 12px; }
+.btn-pause.paused { background: #ea580c; }
 
 .error-text { color: #ff6b6b; font-size: 13px; min-height: 18px; margin: 10px 0 0; }
 .controls-hint { margin-top: 16px; padding-top: 12px; border-top: 1px solid #2b3549; font-size: 12px; color: #9aa7bd; line-height: 1.6; }
@@ -77,7 +79,7 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 }
 
 .room-lobby-card {
-  width: 1040px;
+  width: 1060px;
   max-width: 96vw;
   background: #1a2130;
   border: 1px solid #2f3b54;
@@ -98,12 +100,7 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 
 .lobby-section { margin-top: 18px; }
 .lobby-section h3 { margin: 0 0 10px; font-size: 15px; color: #cbd5e1; }
-
-.lobby-players-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
+.lobby-players-grid { display: flex; flex-wrap: wrap; gap: 10px; }
 
 .lobby-player-pill {
   background: #121723;
@@ -117,12 +114,7 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 }
 .lobby-player-pill.me { border-color: #facc15; background: #1e2330; }
 
-.class-select-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 10px;
-}
-
+.class-select-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
 .class-card {
   background: #121723;
   border: 2px solid #2b364d;
@@ -141,7 +133,7 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.2);
 }
 .class-card-head { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 700; }
-.class-passive { font-size: 12px; color: #93c5fd; line-height: 1.4; min-height: 34px; }
+.class-passive { font-size: 12px; color: #86efac; line-height: 1.4; min-height: 48px; }
 .class-items-preview { font-size: 11px; color: #94a3b8; line-height: 1.45; border-top: 1px solid #263045; padding-top: 6px; }
 
 /* 主戰鬥版面 */
@@ -154,7 +146,7 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   gap: 10px;
 }
 
-.top-hud { display: grid; grid-template-columns: 1.25fr 0.95fr 1.15fr; gap: 10px; }
+.top-hud { display: grid; grid-template-columns: 1.25fr 1fr 1.15fr; gap: 10px; }
 .hud-box { background: #1c2230; border: 1px solid #2f3a50; border-radius: 10px; padding: 10px 14px; }
 .hud-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 14px; margin-bottom: 8px; }
 .badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; }
@@ -168,10 +160,21 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 .team-hp-fill { background: linear-gradient(90deg, #16a34a, #22c55e); }
 .stamina-fill { background: linear-gradient(90deg, #ca8a04, #facc15); }
 .atk-fill { background: #f43f5e; }
+.charge-fill { background: linear-gradient(90deg, #a855f7, #ec4899); }
 .bar-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); }
 
 .boss-atk-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #fca5a5; }
 .mini-bar-wrap { flex: 1; height: 8px; background: #0f131b; border-radius: 4px; overflow: hidden; }
+
+.boss-charge-box {
+  margin-top: 6px;
+  padding: 5px 8px;
+  background: rgba(126, 34, 206, 0.22);
+  border: 1px solid #a855f7;
+  border-radius: 6px;
+}
+.charge-header { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: #f0abfc; margin-bottom: 3px; }
+
 .room-meta { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 6px; }
 .gold-display { color: #facc15; font-size: 15px; }
 .players-row { display: flex; flex-wrap: wrap; gap: 4px; min-height: 24px; margin-bottom: 6px; }
@@ -179,18 +182,32 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 .player-chip.me { border-color: #facc15; color: #fef08a; }
 .room-actions { display: flex; justify-content: flex-end; gap: 6px; }
 
-/* 數據統計列 */
+/* 數據統計與戰術列 */
 .metrics-bar {
   display: flex;
   align-items: center;
-  justify-content: space-around;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   background: #181e2b;
   border: 1px solid #2b364d;
   border-radius: 10px;
   padding: 8px 14px;
 }
-.metric-item { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
-.metric-divider { width: 1px; height: 18px; background: #33415c; }
+.metrics-group { display: flex; align-items: center; gap: 18px; }
+.metric-item { display: flex; align-items: baseline; gap: 6px; font-size: 14px; }
+.tactics-group { display: flex; align-items: center; gap: 8px; }
+
+.btn-tactic {
+  background: #273449;
+  border: 1px solid #475569;
+  color: #f8fafc;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.btn-tactic:hover:not(:disabled) { border-color: #facc15; background: #32425c; }
+.btn-tactic:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-tactic.active { border-color: #f97316; background: #7c2d12; color: #ffedd5; }
 
 /* 背包區塊 */
 .board-section {
@@ -207,6 +224,21 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 .canvas-wrapper { position: relative; display: inline-block; border-radius: 8px; overflow: hidden; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
 #board-canvas { display: block; background: #111622; cursor: grab; }
 #board-canvas:active { cursor: grabbing; }
+
+.pause-badge {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid #38bdf8;
+  color: #7dd3fc;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+}
 
 /* 下方商店與暫存區 */
 .bottom-panel { display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px; }
