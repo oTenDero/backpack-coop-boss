@@ -2,9 +2,8 @@
   const { CLASSES, ITEM_DEFS } = window.GameData;
 
   const spriteUrlCache = new Map();
-  const customImageCache = new Map(); // 支援 /assets/<key>.png 自動覆蓋
+  const customImageCache = new Map();
 
-  // 預先嘗試載入 public/assets/<key>.png（若你有放外部圖包會自動使用）
   function tryLoadCustomAsset(key) {
     if (customImageCache.has(key)) return customImageCache.get(key);
     const entry = { loaded: false, failed: false, img: new Image() };
@@ -15,7 +14,6 @@
     return entry;
   }
 
-  // 判斷裝備外觀類型
   function getVisualKind(def) {
     const k = def.key;
     if (k.includes('axe')) return 'axe';
@@ -31,7 +29,6 @@
     if (k.includes('bomb') || k.includes('acid') || k.includes('plague')) return 'bomb';
     if (def.type === 'shield') return k.includes('tower') || k.includes('aegis') ? 'towershield' : 'shield';
     if (def.type === 'potion') return k.includes('horn') ? 'horn' : k.includes('stone') ? 'gem' : 'potion';
-    // 純被動小飾品類
     if (k.includes('whetstone')) return 'whetstone';
     if (k.includes('feather')) return 'feather';
     if (k.includes('quiver')) return 'quiver';
@@ -42,7 +39,6 @@
     return 'gem';
   }
 
-  // 繪製純飾品/被動道具（無角色）
   function drawAccessoryOnly(ctx, def, kind) {
     ctx.save();
     ctx.shadowColor = def.color;
@@ -112,7 +108,6 @@
       ctx.ellipse(0, -6, 11, 4, 0, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // 寶石 / 水晶 / 聚焦鏡
       ctx.fillStyle = def.color;
       ctx.beginPath();
       ctx.moveTo(0, -15);
@@ -135,7 +130,6 @@
     ctx.restore();
   }
 
-  // 繪製手持的武器/盾牌/藥水（以手部原點 (0,0) 旋轉揮舞）
   function drawHeldGear(ctx, def, kind) {
     ctx.save();
     if (kind === 'axe') {
@@ -157,7 +151,6 @@
     } else if (kind === 'greatsword' || kind === 'sword' || kind === 'dagger') {
       const len = kind === 'greatsword' ? 23 : kind === 'dagger' ? 14 : 19;
       const w = kind === 'greatsword' ? 5 : 3.5;
-      // 劍身
       ctx.fillStyle = '#f1f5f9';
       ctx.beginPath();
       ctx.moveTo(-w / 2, -3);
@@ -165,7 +158,6 @@
       ctx.lineTo(w / 2, -3);
       ctx.closePath();
       ctx.fill();
-      // 護手
       ctx.fillStyle = '#facc15';
       ctx.fillRect(-6, -4, 12, 3);
     } else if (kind === 'lance') {
@@ -226,19 +218,9 @@
     ctx.restore();
   }
 
-  /**
-   * 在指定中心點繪製「角色揮舞裝備」或「純飾品」
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {Object} def ITEM_DEFS 項目
-   * @param {number} cx 中心 X
-   * @param {number} cy 中心 Y
-   * @param {number} scale 縮放倍率
-   * @param {number} swingProgress 0~1（觸發揮舞動畫進度）
-   */
   function drawItemGraphic(ctx, def, cx, cy, scale = 1.0, swingProgress = 0) {
     if (!def) return;
 
-    // 若使用者有放外部圖片 public/assets/<key>.png 則優先使用
     const custom = tryLoadCustomAsset(def.key);
     if (custom && custom.loaded) {
       const s = 44 * scale;
@@ -251,45 +233,33 @@
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
 
-    // 純被動小飾品：只畫飾品本身，不畫角色
     if (def.type === 'passive') {
       drawAccessoryOnly(ctx, def, kind);
       ctx.restore();
       return;
     }
 
-    // 武器 / 盾牌 / 藥水：畫 Q 版小角色在左側揮舞右側裝備
     const cls = CLASSES[def.cls] || { color: '#94a3b8' };
     const lungeX = swingProgress > 0 ? Math.sin(swingProgress * Math.PI) * 5 : 0;
 
-    // 1. Q 版角色身體（左側 x = -7）
     ctx.save();
     ctx.translate(-7 + lungeX * 0.5, 2);
-
-    // 披風/身體
     ctx.fillStyle = cls.color;
     ctx.beginPath();
     ctx.roundRect(-7, -2, 14, 14, 4);
     ctx.fill();
-
-    // 頭部
     ctx.fillStyle = '#fde68a';
     ctx.beginPath();
     ctx.arc(0, -8, 7.5, 0, Math.PI * 2);
     ctx.fill();
-
-    // 頭盔/髮帶（職業色）
     ctx.fillStyle = cls.color;
     ctx.beginPath();
     ctx.arc(0, -10, 7.5, Math.PI, Math.PI * 2);
     ctx.fill();
-
-    // 眼睛（朝右看）
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(2, -9, 2, 2.5);
     ctx.restore();
 
-    // 2. 手持裝備（右側 x = +6，觸發時大幅度揮砍並帶出光弧）
     const baseAngle = kind === 'shield' || kind === 'towershield' ? 0.05 : -0.35;
     const swingAngle = swingProgress > 0
       ? baseAngle + Math.sin(swingProgress * Math.PI) * 1.45
@@ -301,7 +271,6 @@
     drawHeldGear(ctx, def, kind);
     ctx.restore();
 
-    // 揮舞斬擊光弧特效
     if (swingProgress > 0) {
       ctx.save();
       ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
@@ -315,7 +284,6 @@
     ctx.restore();
   }
 
-  // 產生給商店/暫存區 HTML 卡片用的 PNG DataURL
   function getItemSpriteDataUrl(itemKey) {
     if (spriteUrlCache.has(itemKey)) return spriteUrlCache.get(itemKey);
     const def = ITEM_DEFS[itemKey];
@@ -329,8 +297,226 @@
     return url;
   }
 
+  // === 4 隻超兇猛（霸氣機甲/神獸風格，非恐怖）Boss 動態立繪 ===
+  function drawBossPortrait(ctx, stageNum, w, h, anim = {}) {
+    const custom = tryLoadCustomAsset(`boss_${stageNum}`);
+    ctx.save();
+    ctx.clearRect(0, 0, w, h);
+
+    if (custom && custom.loaded) {
+      ctx.drawImage(custom.img, 0, 0, w, h);
+      ctx.restore();
+      return;
+    }
+
+    const t = (anim.time || 0) * 0.004;
+    const breath = Math.sin(t) * 2.2;
+    const charging = Boolean(anim.charging);
+    const stunned = Boolean(anim.stunned);
+    const hitFlash = anim.hitFlash || 0;
+
+    // 背景霸氣光環
+    const bgColors = {
+      1: ['#431407', '#ea580c'],
+      2: ['#082f49', '#0284c7'],
+      3: ['#450a0a', '#dc2626'],
+      4: ['#2e1065', '#9333ea']
+    };
+    const [cDark, cGlow] = bgColors[stageNum] || bgColors[1];
+    const grad = ctx.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, w * 0.65);
+    grad.addColorStop(0, charging ? '#f43f5e' : cGlow);
+    grad.addColorStop(1, cDark);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.translate(w / 2, h / 2 + breath);
+    const s = Math.min(w, h) / 84;
+    ctx.scale(s, s);
+
+    if (stageNum === 1) {
+      // 【第1關：熔岩鍛造巨像】超重裝鋼鐵機甲泰坦
+      // 巨型肩甲
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-36, -6); ctx.lineTo(-22, -24); ctx.lineTo(-10, -12); ctx.lineTo(-28, 12);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(36, -6); ctx.lineTo(22, -24); ctx.lineTo(10, -12); ctx.lineTo(28, 12);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      // 胸甲與熔岩核心
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(-22, -10); ctx.lineTo(22, -10); ctx.lineTo(16, 28); ctx.lineTo(-16, 28);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = '#f97316';
+      ctx.shadowColor = '#fb923c';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(0, 2); ctx.lineTo(9, 11); ctx.lineTo(0, 20); ctx.lineTo(-9, 11);
+      ctx.closePath(); ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // 鋼鐵頭盔與怒目護目鏡
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.moveTo(-14, -28); ctx.lineTo(14, -28); ctx.lineTo(17, -10); ctx.lineTo(-17, -10);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(-12, -21); ctx.lineTo(0, -17); ctx.lineTo(12, -21); ctx.lineTo(10, -15); ctx.lineTo(0, -13); ctx.lineTo(-10, -15);
+      ctx.closePath(); ctx.fill();
+    } else if (stageNum === 2) {
+      // 【第2關：蒼雷暴風獅王】雙雷角＋狂野鬃毛戰獅
+      // 雷電鬃毛
+      ctx.fillStyle = '#0ea5e9';
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + t * 0.3;
+        ctx.save();
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(-6, -18); ctx.lineTo(0, -35); ctx.lineTo(6, -18);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+
+      // 雙巨型雷角
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(-14, -16); ctx.lineTo(-28, -36); ctx.lineTo(-6, -22);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(14, -16); ctx.lineTo(28, -36); ctx.lineTo(6, -22);
+      ctx.closePath(); ctx.fill();
+
+      // 獅王頭鎧
+      ctx.fillStyle = '#1e3a8a';
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-18, -18); ctx.lineTo(18, -18); ctx.lineTo(22, 6); ctx.lineTo(0, 24); ctx.lineTo(-22, 6);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      // 銳利兇猛雙眼
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(-14, -6); ctx.lineTo(-4, -1); ctx.lineTo(-12, 2);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(14, -6); ctx.lineTo(4, -1); ctx.lineTo(12, 2);
+      ctx.closePath(); ctx.fill();
+
+      // 獠牙下顎
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.moveTo(-10, 10); ctx.lineTo(-6, 20); ctx.lineTo(-3, 11);
+      ctx.moveTo(10, 10); ctx.lineTo(6, 20); ctx.lineTo(3, 11);
+      ctx.fill();
+    } else if (stageNum === 3) {
+      // 【第3關：熾焰太陽鳳凰】烈焰雙翼＋日冕王冠神鳥
+      const wingFlap = Math.sin(t * 1.6) * 4;
+      // 烈焰雙翼
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(-10, 0); ctx.lineTo(-38, -22 + wingFlap); ctx.lineTo(-32, 6 + wingFlap); ctx.lineTo(-12, 14);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(10, 0); ctx.lineTo(38, -22 + wingFlap); ctx.lineTo(32, 6 + wingFlap); ctx.lineTo(12, 14);
+      ctx.closePath(); ctx.fill();
+
+      // 日冕三叉羽冠
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(0, -38); ctx.lineTo(6, -18); ctx.lineTo(-6, -18);
+      ctx.moveTo(-14, -32); ctx.lineTo(-4, -16); ctx.lineTo(-12, -14);
+      ctx.moveTo(14, -32); ctx.lineTo(4, -16); ctx.lineTo(12, -14);
+      ctx.fill();
+
+      // 鳳凰頭甲
+      ctx.fillStyle = '#991b1b';
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -22); ctx.lineTo(18, -4); ctx.lineTo(12, 20); ctx.lineTo(0, 28); ctx.lineTo(-12, 20); ctx.lineTo(-18, -4);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      // 金色鷹喙與烈焰眼
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(-12, -4); ctx.lineTo(-4, 0); ctx.lineTo(-10, 3);
+      ctx.moveTo(12, -4); ctx.lineTo(4, 0); ctx.lineTo(10, 3);
+      ctx.fill();
+
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.moveTo(-5, 4); ctx.lineTo(5, 4); ctx.lineTo(0, 18);
+      ctx.closePath(); ctx.fill();
+    } else {
+      // 【第4關：星穹終焉龍皇】黑金機械古龍＋星辰能量核心
+      // 背後星辰光輪
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, -2, 31, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 雙黑金龍角
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(-12, -14); ctx.lineTo(-32, -36); ctx.lineTo(-18, -10);
+      ctx.moveTo(12, -14); ctx.lineTo(32, -36); ctx.lineTo(18, -10);
+      ctx.fill();
+
+      // 龍皇黑金重甲頭顱
+      ctx.fillStyle = '#1e1b4b';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -24); ctx.lineTo(22, -8); ctx.lineTo(18, 16); ctx.lineTo(0, 28); ctx.lineTo(-18, 16); ctx.lineTo(-22, -8);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      // 紫金龍瞳
+      ctx.fillStyle = '#f43f5e';
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(-15, -6); ctx.lineTo(-4, -1); ctx.lineTo(-13, 3);
+      ctx.moveTo(15, -6); ctx.lineTo(4, -1); ctx.lineTo(13, 3);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // 星穹能量核心
+      ctx.fillStyle = '#c084fc';
+      ctx.beginPath();
+      ctx.arc(0, 13, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 受擊白光
+    if (hitFlash > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${hitFlash * 0.6})`;
+      ctx.fillRect(-45, -45, 90, 90);
+    }
+
+    // 暈眩星星環繞
+    if (stunned) {
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('★ 💫 ★', 0, -28);
+    }
+
+    ctx.restore();
+  }
+
   window.ItemSprites = {
     drawItemGraphic,
-    getItemSpriteDataUrl
+    getItemSpriteDataUrl,
+    drawBossPortrait
   };
 })();
