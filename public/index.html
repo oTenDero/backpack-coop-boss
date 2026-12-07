@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>多人合作《背包戰爭》Boss 戰</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 登入大廳 -->
+  <div id="lobby-overlay" class="overlay">
+    <div class="lobby-card">
+      <h1>⚔️ 背包戰爭：多人 Boss 戰</h1>
+      <p class="subtitle">1～8 人即時共用 10×14 大背包，合力擊敗成長型 Boss</p>
+      <div class="form-group">
+        <label for="input-name">玩家暱稱</label>
+        <input id="input-name" type="text" maxlength="16" placeholder="輸入暱稱（例如：勇者小明）" />
+      </div>
+      <div class="form-group">
+        <label for="input-room">房間代碼</label>
+        <input id="input-room" type="text" maxlength="12" value="BOSS01" placeholder="輸入相同代碼即可同房" />
+      </div>
+      <button id="btn-join" class="btn-primary">加入戰場</button>
+      <p id="lobby-error" class="error-text"></p>
+      <div class="controls-hint">
+        <div><strong>操作提示：</strong>拖曳放置道具｜拖曳中按 <kbd>R</kbd> 或 <kbd>滑鼠右鍵</kbd> 順時針旋轉 90°</div>
+        <div>放置後有 <strong>2 秒鎖定時間</strong>，解鎖後自動運作並可再次移動或拖回暫存區</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主遊戲畫面 -->
+  <div id="game-container" class="hidden">
+    <!-- 頂部狀態列：Boss 與隊伍 -->
+    <header class="top-hud">
+      <div class="hud-box boss-box">
+        <div class="hud-title">
+          <span id="boss-name">深淵鍛造巨像</span>
+          <span class="badge phase-badge" id="boss-phase">階段 1</span>
+          <span class="muted" id="phase-timer">下一階段: 30.0s</span>
+        </div>
+        <div class="bar-wrap hp-bar-wrap">
+          <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
+          <span id="boss-hp-text" class="bar-text">2800 / 2800</span>
+        </div>
+        <div class="boss-atk-row">
+          <span>攻擊力: <strong id="boss-atk-dmg">18</strong></span>
+          <div class="mini-bar-wrap">
+            <div id="boss-atk-fill" class="bar-fill atk-fill"></div>
+          </div>
+          <span id="boss-atk-cd">3.5s</span>
+        </div>
+      </div>
+
+      <div class="hud-box room-box">
+        <div class="room-meta">
+          <span>房間: <strong id="hud-room-code">-</strong></span>
+          <span>時間: <strong id="hud-time">0.0s</strong></span>
+          <span class="gold-display">💰 <strong id="hud-gold">30</strong></span>
+        </div>
+        <div class="players-row" id="hud-players"></div>
+        <div class="room-actions">
+          <button id="btn-restart" class="btn-secondary">重新開局</button>
+        </div>
+      </div>
+
+      <div class="hud-box team-box">
+        <div class="hud-title">
+          <span>🛡️ 全隊狀態</span>
+          <span class="shield-badge">護盾: <strong id="team-shield">0</strong></span>
+        </div>
+        <div class="bar-wrap hp-bar-wrap">
+          <div id="team-hp-fill" class="bar-fill team-hp-fill"></div>
+          <span id="team-hp-text" class="bar-text">HP 250 / 250</span>
+        </div>
+        <div class="bar-wrap stamina-bar-wrap">
+          <div id="team-stamina-fill" class="bar-fill stamina-fill"></div>
+          <span id="team-stamina-text" class="bar-text">體力 100 / 100 (+5/s)</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 中央共用 10x14 背包 Canvas -->
+    <main class="board-section">
+      <div class="board-header">
+        <span>🎒 全隊共用大背包（14 × 10）— 拖曳中按 <kbd>R</kbd> 或 <kbd>右鍵</kbd> 旋轉</span>
+        <span id="toast-msg" class="toast-msg"></span>
+      </div>
+      <div class="canvas-wrapper" id="canvas-wrapper">
+        <canvas id="board-canvas"></canvas>
+      </div>
+    </main>
+
+    <!-- 下方個人商店與暫存區 -->
+    <footer class="bottom-panel">
+      <section class="panel-card shop-panel">
+        <div class="panel-header">
+          <h3>🛒 個人商店（可直接拖入背包，或點擊買進暫存區）</h3>
+          <button id="btn-refresh" class="btn-gold">刷新商店 (2💰)</button>
+        </div>
+        <div id="shop-list" class="item-slots"></div>
+      </section>
+
+      <section class="panel-card stash-panel" id="stash-dropzone">
+        <div class="panel-header">
+          <h3>📦 個人暫存區（拖曳放入背包 / 從背包拖回至此 / 右鍵賣出半價）</h3>
+          <span id="stash-count" class="muted">0 / 12</span>
+        </div>
+        <div id="stash-list" class="item-slots stash-slots"></div>
+      </section>
+    </footer>
+  </div>
+
+  <!-- 懸停提示框 -->
+  <div id="tooltip" class="tooltip hidden"></div>
+
+  <!-- 結果橫幅 -->
+  <div id="banner" class="banner hidden"></div>
+
+  <script src="game.js"></script>
+</body>
+</html>
