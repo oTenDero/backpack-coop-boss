@@ -5,8 +5,17 @@
     getShopRarityOdds,
     computeLowHpVignetteParams
   } = window.GameRules;
+  const { AudioMixLimiter } = window.AudioLimiter;
+  const {
+    GENERATED_ASSETS,
+    buildItemSvgDataUrl,
+    getClassFallbackSvg,
+    getBossFallbackSvg,
+    getManagedImage,
+    attachSafeImgFallback
+  } = window.AnimeAssets;
   const { STATUS_DEFS, STAGES, CLASSES, ITEM_DEFS, CLASS_ITEMS, SHARED_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
-  const { drawItemGraphic, getItemSpriteDataUrl, drawBossPortrait } = window.ItemSprites;
+  const { drawItemGraphic, getItemSpriteDataUrl, drawBossPortrait, getChibiArchetype, hashString } = window.ItemSprites;
 
   const CELL_SIZE = 48;
   let GRID_COLS = 14;
@@ -24,8 +33,13 @@
 
   const floatingTexts = [];
   const coopVfxList = [];
+  const slashVfxList = [];
   const itemTriggerAnim = new Map();
   const itemPantingAnim = new Map();
+  let comboCount = 0;
+  let comboTimer = 0;
+  let comboPopScale = 1;
+  let lastBossStunned = false;
   let bossShakeTimer = 0;
   let bossHitFlash = 0;
   let screenShakeTrauma = 0;
@@ -37,6 +51,9 @@
   let toastTimer = null;
   let bannerTimer = null;
   let audioCtx = null;
+  let masterCompressor = null;
+  let masterGain = null;
+  const audioLimiter = new AudioMixLimiter({ maxVoices: 5, muted: false });
 
   // DOM 參照
   const screenShakeRoot = document.getElementById('screen-shake-root');
@@ -60,6 +77,7 @@
   const classSelectGridEl = document.getElementById('class-select-grid');
   const btnStartGame = document.getElementById('btn-start-game');
 
+  const bossHudBoxEl = document.getElementById('boss-hud-box');
   const bossPortraitCanvas = document.getElementById('boss-portrait');
   const bossPortraitCtx = bossPortraitCanvas.getContext('2d');
   const bossDebuffsRowEl = document.getElementById('boss-debuffs-row');
@@ -86,6 +104,7 @@
 
   const btnNextStage = document.getElementById('btn-next-stage');
   const btnPause = document.getElementById('btn-pause');
+  const btnMute = document.getElementById('btn-mute');
   const btnRefresh = document.getElementById('btn-refresh');
   const btnRestart = document.getElementById('btn-restart');
   const btnBackLobby = document.getElementById('btn-back-lobby');
@@ -94,13 +113,30 @@
   const btnTacFortify = document.getElementById('tac-fortify');
   const btnTacBreathe = document.getElementById('tac-breathe');
 
+  // 登入主視覺掛載 onError 防破圖備援
+  const loginBannerImg = document.getElementById('login-hero-banner');
+  attachSafeImgFallback(loginBannerImg, getClassFallbackSvg('ranger'));
+
   document.body.dataset.state = 'login';
 
   function ensureAudioCtx() {
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return null;
-      if (!audioCtx) audioCtx = new Ctx();
+      if (!audioCtx) {
+        audioCtx = new Ctx();
+        // 加入硬體級動態壓縮器與總音量限制，避免大量道具同時觸發破音或刺耳
+        masterCompressor = audioCtx.createDynamicsCompressor();
+        masterCompressor.threshold.setValueAtTime(-14, audioCtx.currentTime);
+        masterCompressor.knee.setValueAtTime(18, audioCtx.currentTime);
+        masterCompressor.ratio.setValueAtTime(8, audioCtx.currentTime);
+        masterCompressor.attack.setValueAtTime(0.005, audioCtx.currentTime);
+        masterCompressor.release.setValueAtTime(0.14, audioCtx.currentTime);
+        masterGain = audioCtx.createGain();
+        masterGain.gain.setValueAtTime(0.55, audioCtx.currentTime);
+        masterCompressor.connect(masterGain);
+        masterGain.connect(audioCtx.destination);
+      }
       if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
       return audioCtx;
     } catch {
@@ -109,55 +145,58 @@
   }
 
   function playSfx(kind) {
+    const decision = audioLimiter.requestPlay(kind, performance.now());
+    if (!decision.play) return;
     const ac = ensureAudioCtx();
-    if (!ac || ac.state !== 'running') return;
+    if (!ac || ac.state !== 'running' || !masterCompressor) return;
+
     try {
       const now = ac.currentTime;
-      const osc = ac.createOscillator();
-      const gain = ac.createGain();
-      osc.connect(gain);
-      gain.connect(ac.destination);
-      if (kind === 'heavy_hit') {
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(115, now);
-        osc.frequency.exponentialRampToValueAtTime(34, now + 0.34);
-        gain.gain.setValueAtTime(0.16, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-        osc.start(now);
-        osc.stop(now + 0.37);
-      } else if (kind === 'hit') {
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(145, now);
-        osc.frequency.exponentialRampToValueAtTime(48, now + 0.2);
-        gain.gain.setValueAtTime(0.12, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        osc.start(now);
-        osc.stop(now + 0.23);
+      const gVal = decision.gain;
+      const p = decision.pitchRatio;
+
+      const makeTone = (type, fStart, fEnd, dur, gainPeak, delay = 0) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(fStart * p, now + delay);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(24, fEnd * p), now + delay + dur);
+        gain.gain.setValueAtTime(0.0001, now + delay);
+        gain.gain.linearRampToValueAtTime(gainPeak, now + delay + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + dur);
+        osc.connect(gain);
+        gain.connect(masterCompressor);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.02);
+      };
+
+      if (kind === 'boss_heavy' || kind === 'heavy_hit') {
+        makeTone('sawtooth', 122, 34, 0.34, gVal);
+        makeTone('triangle', 84, 28, 0.32, gVal * 0.7, 0.03);
+      } else if (kind === 'boss_hit' || kind === 'hit') {
+        makeTone('triangle', 148, 46, 0.21, gVal);
+      } else if (kind === 'boss_break') {
+        makeTone('triangle', 520, 880, 0.16, gVal);
+        makeTone('sine', 780, 1180, 0.24, gVal * 0.85, 0.09);
       } else if (kind === 'block') {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(520, now);
-        osc.frequency.exponentialRampToValueAtTime(290, now + 0.12);
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-        osc.start(now);
-        osc.stop(now + 0.15);
+        makeTone('sine', 540, 310, 0.13, gVal);
+      } else if (kind === 'thorns') {
+        makeTone('sawtooth', 420, 620, 0.11, gVal * 0.75);
       } else if (kind === 'panting') {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(210, now);
-        osc.frequency.exponentialRampToValueAtTime(135, now + 0.11);
-        gain.gain.setValueAtTime(0.05, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-        osc.start(now);
-        osc.stop(now + 0.13);
+        makeTone('sine', 215, 130, 0.11, gVal);
+      } else if (kind === 'weapon_slash') {
+        makeTone('triangle', 620, 260, 0.095, gVal);
+      } else if (kind === 'crit') {
+        makeTone('triangle', 740, 1120, 0.13, gVal);
+        makeTone('sine', 1120, 1480, 0.11, gVal * 0.65, 0.04);
+      } else if (kind === 'heal_tick') {
+        makeTone('sine', 520, 680, 0.12, gVal);
+      } else if (kind === 'ui_buy' || kind === 'ui_place') {
+        makeTone('sine', kind === 'ui_buy' ? 580 : 440, kind === 'ui_buy' ? 880 : 620, 0.09, gVal);
       } else if (kind === 'coop') {
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(320, now);
-        osc.frequency.exponentialRampToValueAtTime(640, now + 0.18);
-        osc.frequency.exponentialRampToValueAtTime(480, now + 0.42);
-        gain.gain.setValueAtTime(0.13, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-        osc.start(now);
-        osc.stop(now + 0.46);
+        // 團隊連攜專屬雙音和弦（Tier 1 高優先，不被雜音淹沒）
+        makeTone('triangle', 392, 784, 0.22, gVal);
+        makeTone('sine', 587, 1174, 0.34, gVal * 0.85, 0.07);
       }
     } catch {
       // 忽略無音訊裝置環境錯誤
@@ -212,7 +251,7 @@
       spawnScreenDamagePop(baseX - jitterX * 0.6, baseY + 26, `🛡️ 格擋 ${blocked}`, 'shield-block');
     }
 
-    playSfx(isHeavy ? 'heavy_hit' : hpLost > 0 ? 'hit' : 'block');
+    playSfx(isHeavy ? 'boss_heavy' : hpLost > 0 ? 'boss_hit' : 'block');
   }
 
   function spawnScreenDamagePop(x, y, text, variantClass) {
@@ -443,10 +482,12 @@
       card.className = 'stage-card';
       card.dataset.stage = String(st.stage);
 
-      const miniCanvas = document.createElement('canvas');
-      miniCanvas.width = 62;
-      miniCanvas.height = 62;
-      drawBossPortrait(miniCanvas.getContext('2d'), st.stage, 62, 62, { time: 0 });
+      const bossImg = document.createElement('img');
+      bossImg.className = 'stage-boss-img';
+      bossImg.src = GENERATED_ASSETS.bosses[st.stage] || getBossFallbackSvg(st.stage);
+      bossImg.alt = `第 ${st.stage} 關 Boss：${st.name}`;
+      bossImg.style.borderColor = st.themeColor;
+      attachSafeImgFallback(bossImg, getBossFallbackSvg(st.stage));
 
       const info = document.createElement('div');
       info.className = 'stage-card-info';
@@ -456,11 +497,40 @@
         <div class="stage-card-desc">${st.traitDesc}</div>
       `;
 
-      card.appendChild(miniCanvas);
+      card.appendChild(bossImg);
       card.appendChild(info);
       card.addEventListener('click', () => sendMsg({ type: 'select_stage', stage: st.stage }));
       stageSelectGridEl.appendChild(card);
     }
+  }
+
+  function hydrateClassAvatar(imgEl, classId) {
+    const meta = GENERATED_ASSETS.classAvatars[classId];
+    const fallback = getClassFallbackSvg(classId);
+    imgEl.src = fallback;
+    if (!meta) return;
+    const managed = getManagedImage(meta.src, fallback);
+    const applyCrop = () => {
+      try {
+        const iw = managed.img.naturalWidth;
+        const ih = managed.img.naturalHeight;
+        if (!iw || !ih) return;
+        const off = document.createElement('canvas');
+        off.width = 88;
+        off.height = 88;
+        const octx = off.getContext('2d');
+        const sx = Math.round(iw * meta.cropX);
+        const sy = Math.round(ih * meta.cropY);
+        const sw = Math.round(iw * meta.cropW);
+        const sh = Math.round(ih * meta.cropH);
+        octx.drawImage(managed.img, sx, sy, sw, sh, 0, 0, 88, 88);
+        imgEl.src = off.toDataURL('image/jpeg', 0.9);
+      } catch {
+        imgEl.src = fallback;
+      }
+    };
+    if (managed.loaded) applyCrop();
+    else if (!managed.failed) managed.img.addEventListener('load', applyCrop, { once: true });
   }
 
   function initClassCards() {
@@ -472,11 +542,20 @@
         .map((k) => ITEM_DEFS[k].name)
         .join('、');
       const sigTags = (cls.signatureKeywords || []).map((kw) => highlightKeywordsHtml(`【${kw}】`)).join(' ');
+      const avatarMeta = GENERATED_ASSETS.classAvatars[cls.id] || { label: cls.name, accent: cls.color };
       const card = document.createElement('div');
       card.className = 'class-card';
       card.dataset.classId = cls.id;
       card.innerHTML = `
-        <div class="class-card-head" style="color:${cls.color}">${cls.icon} ${cls.name}</div>
+        <div class="class-card-head" style="color:${cls.color}">
+          <div class="class-avatar-wrap" style="border-color:${avatarMeta.accent}">
+            <img class="class-avatar-thumb" alt="${cls.name}：${avatarMeta.label}" referrerpolicy="no-referrer" />
+          </div>
+          <div class="class-head-meta">
+            <span>${cls.icon} ${cls.name}</span>
+            <span class="class-heroine-sub">${avatarMeta.label}</span>
+          </div>
+        </div>
         <div class="class-passive">${highlightKeywordsHtml(cls.passiveDesc)}</div>
         <div class="class-items-preview">
           <strong>${keys.length} 件專屬（20普/15稀/10史/10傳）＋${SHARED_ITEMS.length} 通用</strong><br/>
@@ -484,6 +563,9 @@
           <div style="margin-top:3px;"><span class="coop-card-tag">[團隊連攜]</span> ${coopNames}</div>
         </div>
       `;
+      const avatarImg = card.querySelector('.class-avatar-thumb');
+      attachSafeImgFallback(avatarImg, getClassFallbackSvg(cls.id));
+      hydrateClassAvatar(avatarImg, cls.id);
       card.addEventListener('click', () => sendMsg({ type: 'select_class', classId: cls.id }));
       classSelectGridEl.appendChild(card);
     }
@@ -583,14 +665,51 @@
     }
   }
 
+  function spawnWeaponSlashVfx(origin, def, isCrit) {
+    if (!origin || !def) return;
+    const arch = getChibiArchetype(def, '');
+    const colorMap = {
+      diva_leek: '#2dd4bf',
+      yumeko_blade: '#f43f5e',
+      paladin_knight: '#7dd3fc',
+      shrine_miko: '#f472b6',
+      ranger_elf: '#34d399',
+      alchemist_goth: '#e879f9'
+    };
+    const col = isCrit ? '#fde047' : (colorMap[arch] || def.color || '#fb923c');
+    slashVfxList.push({
+      x: origin.x,
+      y: origin.y,
+      targetX: canvas.width * 0.5 + (Math.random() - 0.5) * 90,
+      targetY: 8,
+      color: col,
+      isCrit: Boolean(isCrit),
+      isLeek: (def.name || '').includes('蔥'),
+      life: 0.34,
+      maxLife: 0.34,
+      angle: -0.7 + (Math.random() - 0.5) * 0.5
+    });
+    if (slashVfxList.length > 28) slashVfxList.shift();
+  }
+
   function processEvents(events) {
     for (const ev of events) {
       if (ev.type === 'trigger') {
         itemTriggerAnim.set(ev.itemId, 0.35);
-        if (ev.dmg > 0) bossHitFlash = 0.25;
         const it = gameState.boardItems.find((i) => i.id === ev.itemId);
+        const def = it ? ITEM_DEFS[it.key] : null;
+        if (ev.dmg > 0) {
+          bossHitFlash = Math.min(1, bossHitFlash + (ev.isCrit ? 0.38 : 0.22));
+          comboCount += 1;
+          comboTimer = 2.6;
+          comboPopScale = ev.isCrit ? 1.42 : 1.24;
+          playSfx(ev.isCrit || ev.isBurst ? 'crit' : 'weapon_slash');
+        } else if (ev.heal > 0) {
+          playSfx('heal_tick');
+        }
         if (it) {
           const pos = getItemCenterPx(it);
+          if (ev.dmg > 0 && def) spawnWeaponSlashVfx(pos, def, ev.isCrit || ev.isBurst);
           const parts = [];
           let color = '#fb923c';
           if (ev.dmg > 0) {
@@ -604,9 +723,13 @@
           if (parts.length) spawnFloatingText(pos.x, pos.y - 12, parts.join(' '), color);
         }
       } else if (ev.type === 'coop_reaction') {
+        comboCount += 2;
+        comboTimer = 3.0;
+        comboPopScale = 1.5;
         spawnCoopReactionVfx(ev);
       } else if (ev.type === 'thorns_reflect') {
-        bossHitFlash = 0.2;
+        bossHitFlash = 0.22;
+        playSfx('thorns');
         spawnFloatingText(canvas.width * 0.5, 52, `🌵 尖刺反傷 -${ev.amount}`, '#fb923c');
         spawnScreenDamagePop(window.innerWidth * 0.25, 115, `🌵 尖刺反傷 -${ev.amount}`, 'thorns-pop');
       } else if (ev.type === 'stamina_exhausted') {
@@ -636,8 +759,14 @@
     }
   }
 
+  const prevStatusCounts = new WeakMap();
   function renderStatusBadges(containerEl, statusMap, emptyText) {
     const active = Object.entries(statusMap || {}).filter(([, count]) => count > 0);
+    const prev = prevStatusCounts.get(containerEl) || {};
+    const nextSnapshot = {};
+    for (const [id, count] of active) nextSnapshot[id] = count;
+    prevStatusCounts.set(containerEl, nextSnapshot);
+
     if (active.length === 0) {
       containerEl.innerHTML = `<span class="st-badge empty">${emptyText}</span>`;
       return;
@@ -646,7 +775,8 @@
       .map(([id, count]) => {
         const s = STATUS_DEFS[id];
         if (!s) return '';
-        return `<span class="st-badge" style="border-color:${s.color};color:${s.color}" title="${s.desc}">${s.icon}${s.name} ×${count}</span>`;
+        const popped = (prev[id] || 0) < count;
+        return `<span class="st-badge ${popped ? 'stack-pop' : ''}" style="border-color:${s.color};color:${s.color}" title="${s.desc}">${s.icon}${s.name} ×${count}</span>`;
       })
       .join('');
   }
@@ -686,10 +816,15 @@
     renderShopRarityOdds(gameState.shopOdds || getShopRarityOdds(bossHpPct));
 
     const chargeBox = document.getElementById('boss-charge-box');
-    if (boss.charging) {
+    const isCharging = Boolean(boss.charging);
+    if (bossHudBoxEl) bossHudBoxEl.classList.toggle('boss-charging', isCharging);
+    if (boss.stunTimer > 0 && !lastBossStunned) playSfx('boss_break');
+    lastBossStunned = boss.stunTimer > 0;
+
+    if (isCharging) {
       chargeBox.classList.remove('hidden');
-      document.getElementById('boss-charge-label').textContent = `⚠️ 毀滅蓄力 (${boss.charging.remaining}s)`;
-      document.getElementById('boss-charge-progress').textContent = `打斷傷害: ${boss.charging.damageTaken} / ${boss.charging.damageNeeded}`;
+      document.getElementById('boss-charge-label').textContent = `⚠️ 終極大招蓄力中！剩 ${boss.charging.remaining}s（快打斷！）`;
+      document.getElementById('boss-charge-progress').textContent = `打斷進度 ${boss.charging.damageTaken} / ${boss.charging.damageNeeded}`;
       document.getElementById('boss-charge-fill').style.width = `${Math.min(100, (boss.charging.damageTaken / boss.charging.damageNeeded) * 100)}%`;
     } else {
       chargeBox.classList.add('hidden');
@@ -838,7 +973,7 @@
           <span class="item-price">${def.cost}💰</span>
         </div>
         <div class="item-card-visual">
-          <img class="item-sprite-img" src="${spriteUrl}" alt="${def.name}" />
+          <img class="item-sprite-img" src="${spriteUrl}" alt="${def.name}" referrerpolicy="no-referrer" />
           ${buildMiniShapeHtml(def)}
         </div>
         <div class="item-card-meta">
@@ -849,10 +984,12 @@
           <span>${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}${def.staminaCost > 0 ? `｜體${def.staminaCost}` : ''}</span>
         </div>
       `;
+      attachSafeImgFallback(card.querySelector('.item-sprite-img'), buildItemSvgDataUrl(def));
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || slot.bought) return;
         e.preventDefault();
         ensureAudioCtx();
+        playSfx('ui_buy');
         drag = { source: 'shop', shopIndex: idx, key: slot.key, rotation: 0, startX: e.clientX, startY: e.clientY, moved: false };
       });
       card.addEventListener('mouseenter', (e) => showDefTooltip(def, e.clientX, e.clientY));
@@ -879,7 +1016,7 @@
           <span class="muted">賣${Math.floor(def.cost / 2)}💰</span>
         </div>
         <div class="item-card-visual">
-          <img class="item-sprite-img" src="${spriteUrl}" alt="${def.name}" />
+          <img class="item-sprite-img" src="${spriteUrl}" alt="${def.name}" referrerpolicy="no-referrer" />
           ${buildMiniShapeHtml(def)}
         </div>
         <div class="item-card-meta">
@@ -890,10 +1027,12 @@
           <span>${def.staminaCost > 0 ? `體 ${def.staminaCost}` : def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}</span>
         </div>
       `;
+      attachSafeImgFallback(card.querySelector('.item-sprite-img'), buildItemSvgDataUrl(def));
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
         ensureAudioCtx();
+        playSfx('ui_place');
         drag = { source: 'stash', stashId: st.id, key: st.key, rotation: 0, startX: e.clientX, startY: e.clientY, moved: false };
       });
       card.addEventListener('contextmenu', (e) => {
@@ -1057,6 +1196,13 @@
   btnStartGame.addEventListener('click', () => sendMsg({ type: 'start_game' }));
   btnNextStage.addEventListener('click', () => sendMsg({ type: 'next_stage' }));
   btnPause.addEventListener('click', () => sendMsg({ type: 'toggle_pause' }));
+  if (btnMute) {
+    btnMute.addEventListener('click', () => {
+      audioLimiter.setMuted(!audioLimiter.muted);
+      btnMute.classList.toggle('muted', audioLimiter.muted);
+      btnMute.textContent = audioLimiter.muted ? '🔇 靜音' : '🔊 音效';
+    });
+  }
   btnRefresh.addEventListener('click', () => sendMsg({ type: 'refresh_shop' }));
   btnRestart.addEventListener('click', () => sendMsg({ type: 'restart' }));
   btnBackLobby.addEventListener('click', () => sendMsg({ type: 'back_to_lobby' }));
@@ -1115,11 +1261,17 @@
       }
     }
 
+    if (comboTimer > 0) {
+      comboTimer = Math.max(0, comboTimer - dt);
+      if (comboTimer === 0) comboCount = 0;
+    }
+    comboPopScale += (1 - comboPopScale) * Math.min(1, dt * 14);
+
     const itemById = new Map();
     for (const it of gameState.boardItems) {
       itemById.set(it.id, it);
       const isDragged = drag && drag.source === 'board' && drag.itemId === it.id;
-      drawBoardItem(it, isDragged ? 0.3 : 1.0);
+      drawBoardItem(it, isDragged ? 0.3 : 1.0, now);
     }
 
     if (hoveredBoardItemId && !drag) {
@@ -1241,6 +1393,84 @@
       ctx.restore();
     }
 
+    // 渲染武器揮砍軌跡與衝向 Boss 的發光打擊流光
+    for (let i = slashVfxList.length - 1; i >= 0; i--) {
+      const sv = slashVfxList[i];
+      sv.life -= dt;
+      if (sv.life <= 0) {
+        slashVfxList.splice(i, 1);
+        continue;
+      }
+      const p = 1 - sv.life / sv.maxLife;
+      const fade = Math.max(0, 1 - p);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      // 局部彎月斬擊弧線
+      ctx.save();
+      ctx.translate(sv.x, sv.y);
+      ctx.rotate(sv.angle + p * 0.45);
+      ctx.strokeStyle = sv.color;
+      ctx.shadowColor = sv.color;
+      ctx.shadowBlur = sv.isCrit ? 14 : 9;
+      ctx.lineWidth = (sv.isCrit ? 5.5 : 3.6) * fade;
+      ctx.globalAlpha = fade * 0.92;
+      ctx.beginPath();
+      ctx.arc(0, 0, 20 + p * 18, -1.05, 0.95);
+      ctx.stroke();
+      ctx.restore();
+
+      // 飛向 Boss 的能量斬光流星
+      const headT = Math.min(1, p * 1.45);
+      const tailT = Math.max(0, headT - 0.34);
+      const hx = sv.x + (sv.targetX - sv.x) * headT;
+      const hy = sv.y + (sv.targetY - sv.y) * headT;
+      const tx = sv.x + (sv.targetX - sv.x) * tailT;
+      const ty = sv.y + (sv.targetY - sv.y) * tailT;
+      const g = ctx.createLinearGradient(tx, ty, hx, hy);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(1, sv.color);
+      ctx.strokeStyle = g;
+      ctx.lineWidth = (sv.isCrit ? 4.2 : 2.6) * fade;
+      ctx.globalAlpha = fade * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+
+      if (sv.isLeek && p < 0.7) {
+        ctx.fillStyle = '#99f6e4';
+        ctx.globalAlpha = fade;
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText('♪', hx + 6, hy);
+      }
+      ctx.restore();
+    }
+
+    // 右上角爽感連擊計數器 (HIT COMBO)
+    if (comboCount >= 2 && comboTimer > 0) {
+      ctx.save();
+      const cx = canvas.width - 68;
+      const cy = 30;
+      ctx.translate(cx, cy);
+      ctx.scale(comboPopScale, comboPopScale);
+      const comboAlpha = Math.min(1, comboTimer / 0.6);
+      ctx.globalAlpha = comboAlpha;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '900 20px Segoe UI, sans-serif';
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.lineWidth = 4;
+      const comboColor = comboCount >= 20 ? '#f0abfc' : comboCount >= 10 ? '#fde047' : '#fb923c';
+      ctx.strokeText(`${comboCount} HIT!`, 0, 0);
+      ctx.fillStyle = comboColor;
+      ctx.fillText(`${comboCount} HIT!`, 0, 0);
+      ctx.font = '700 10px Microsoft JhengHei, sans-serif';
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText('🔥 連擊回饋', 0, 16);
+      ctx.restore();
+    }
+
     for (let i = floatingTexts.length - 1; i >= 0; i--) {
       const ft = floatingTexts[i];
       ft.life -= dt;
@@ -1278,7 +1508,7 @@
     ctx.restore();
   }
 
-  function drawBoardItem(item, alpha) {
+  function drawBoardItem(item, alpha, now = 0) {
     const def = ITEM_DEFS[item.key];
     if (!def) return;
     const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
@@ -1342,8 +1572,13 @@
       ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
     }
 
-    const spriteScale = cells.length >= 4 ? 1.15 : 0.92;
-    drawItemGraphic(ctx, def, center.x, center.y - 3, spriteScale, swingProgress);
+    const spriteScale = cells.length >= 4 ? 1.18 : 0.96;
+    drawItemGraphic(ctx, def, center.x, center.y - 3, spriteScale, swingProgress, {
+      timeSec: now * 0.001,
+      cdRatio: ratio,
+      outOfStamina: Boolean(item.outOfStamina),
+      phaseSeed: hashString(item.id || item.key)
+    });
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

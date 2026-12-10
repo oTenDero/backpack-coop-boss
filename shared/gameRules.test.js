@@ -151,3 +151,61 @@ test('Phase 1 stamina overload and low-HP vignette guarantees remain intact', ()
   assert.ok(low5.pulseHz > low25.pulseHz);
   assert.ok(low5.maxOpacity > low25.maxOpacity);
 });
+
+test('Phase 3 AudioMixLimiter throttles rapid weapon bursts, enforces voice cap, and lets critical SFX preempt ambient', () => {
+  const { AudioMixLimiter } = require('./audioLimiter');
+  const limiter = new AudioMixLimiter({ maxVoices: 3 });
+
+  // 10 把大蔥同時在 10ms 內揮砍，只允許播放 1 次 weapon_slash，其餘被冷卻擋下避免爆音
+  let playedSlashes = 0;
+  for (let i = 0; i < 10; i++) {
+    const res = limiter.requestPlay('weapon_slash', 1000 + i);
+    if (res.play) playedSlashes += 1;
+  }
+  assert.equal(playedSlashes, 1, 'rapid weapon_slash burst must throttle to 1 voice');
+
+  // 填滿 3 個語音槽（weapon_slash + heal_tick + panting）
+  const r2 = limiter.requestPlay('heal_tick', 1015);
+  const r3 = limiter.requestPlay('panting', 1020);
+  assert.equal(r2.play, true);
+  assert.equal(r3.play, true);
+  assert.equal(limiter.getActiveCount(1020), 3);
+
+  // 低優先度 ui_buy 在滿載時應被丟棄
+  const blockedLow = limiter.requestPlay('ui_buy', 1025);
+  assert.equal(blockedLow.play, false);
+  assert.equal(blockedLow.reason, 'voice_cap');
+
+  // 高優先度 coop 爆發音應能擠掉低優先度語音，確保關鍵回饋一定聽見
+  const critCoop = limiter.requestPlay('coop', 1030);
+  assert.equal(critCoop.play, true);
+  assert.equal(critCoop.preempted, true);
+  assert.equal(limiter.getActiveCount(1030), 3);
+
+  // 靜音開關立即阻擋所有音效
+  limiter.setMuted(true);
+  assert.equal(limiter.requestPlay('boss_heavy', 2000).play, false);
+});
+
+test('Phase 3 computeChibiAnimPose transitions cleanly across idle, charge, attack swing, and panting states', () => {
+  const { computeChibiAnimPose } = require('./audioLimiter');
+
+  const idle = computeChibiAnimPose({ timeSec: 1.0, swingProgress: 0, cdRatio: 0.3, outOfStamina: false, phaseSeed: 0.2 });
+  assert.equal(idle.expression, 'idle');
+  assert.equal(idle.slashAlpha, 0);
+
+  const charge = computeChibiAnimPose({ timeSec: 1.0, swingProgress: 0, cdRatio: 0.95, outOfStamina: false, phaseSeed: 0.2 });
+  assert.equal(charge.expression, 'charge');
+  assert.ok(charge.bodyOffsetX < 0, 'charge windup should lean back');
+
+  const attack = computeChibiAnimPose({ timeSec: 1.0, swingProgress: 0.5, cdRatio: 0, outOfStamina: false, phaseSeed: 0.2 });
+  assert.equal(attack.expression, 'attack');
+  assert.ok(attack.bodyOffsetX > 4, 'attack swing should lunge forward');
+  assert.ok(attack.slashAlpha > 0.9, 'attack mid-swing should have strong slash trail');
+
+  const panting = computeChibiAnimPose({ timeSec: 1.0, swingProgress: 0, cdRatio: 1.0, outOfStamina: true, phaseSeed: 0.2 });
+  assert.equal(panting.expression, 'panting');
+  assert.ok(panting.bodyOffsetY > 2, 'panting chibi should visibly slump');
+  assert.equal(panting.slashAlpha, 0);
+});
+

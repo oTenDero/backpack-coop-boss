@@ -10,8 +10,8 @@
   // 每品質僅 1~2 把純攻擊武器，其餘皆為防具、飾品、藥水、魔導器與食物
   return [
     // ==================== 普通 Common (10件：2 武器 + 8 非武器，純數值裝備) ====================
-    { key: 'sh_c01', cls: 'shared', rarity: 'common', type: 'weapon', name: '精鋼長劍', cost: 5, shape: [1, 5, 9], cd: 2.0, stam: 5, dmg: 13, desc: '通用純數值武器：穩定造成 13 點物理傷害。' },
-    { key: 'sh_c02', cls: 'shared', rarity: 'common', type: 'weapon', name: '旅人短匕', cost: 5, shape: [1, 2], cd: 1.5, stam: 4, dmg: 9, desc: '通用輕型武器：每 1.5 秒造成 9 點傷害。' },
+    { key: 'sh_c01', cls: 'shared', rarity: 'common', type: 'weapon', name: '蒼音大蔥', cost: 5, shape: [1, 5, 9], cd: 2.0, stam: 5, dmg: 13, desc: '通用二次元武器：蔥色雙馬尾歌姬揮舞翠綠大蔥，穩定造成 13 點音律傷害（棋盤可同時擺多把欣賞合奏，小心體力喘氣！）。' },
+    { key: 'sh_c02', cls: 'shared', rarity: 'common', type: 'weapon', name: '緋瞳賭牌刃', cost: 5, shape: [1, 2], cd: 1.5, stam: 4, dmg: 9, desc: '通用輕型二次元武器：黑長直緋瞳少女高速飛擲利牌，每 1.5 秒造成 9 點傷害。' },
     { key: 'sh_c03', cls: 'shared', rarity: 'common', type: 'armor', name: '行軍鐵圓盾', cost: 5, shape: [1, 2, 5, 6], cd: 2.7, stam: 0, shield: 16, desc: '通用純數值防具：每 2.7 秒提供 16 護盾。' },
     { key: 'sh_c04', cls: 'shared', rarity: 'common', type: 'armor', name: '鎖子護胸甲', cost: 6, shape: [1, 2, 5], cd: 2.8, stam: 0, shield: 15, desc: '通用防具：每 2.8 秒提供 15 護盾。' },
     { key: 'sh_c05', cls: 'shared', rarity: 'common', type: 'accessory', name: '旅人懷錶', cost: 6, shape: [1], cd: 0, stam: 0, star: { pattern: 'orthogonal', target: 'all', mode: 'others', stat: 'haste', value: 0.09 }, desc: '【鄰近星號】佔 1 格，周圍道具冷卻速度 +9%。' },

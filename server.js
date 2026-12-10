@@ -1249,6 +1249,7 @@ function tickRoom(room) {
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/shared', express.static(path.join(__dirname, 'shared')));
+app.use('/src/assets', express.static(path.join(__dirname, 'src', 'assets')));
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
 
 const server = http.createServer(app);

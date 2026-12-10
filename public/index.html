@@ -9,19 +9,25 @@
 <body>
   <!-- 1. 登入畫面 -->
   <div id="login-overlay" class="overlay">
-    <div class="lobby-card">
-      <h1>⚔️ 背包戰爭：315神兵連攜版</h1>
-      <p class="subtitle">5 大職業 × 55 專屬 + 40 通用｜鄰近星號、團隊連攜反應與四大 Boss</p>
-      <div class="form-group">
-        <label for="input-name">玩家暱稱</label>
-        <input id="input-name" type="text" maxlength="16" placeholder="輸入暱稱（例如：勇者小明）" />
+    <div class="lobby-card login-anime-card">
+      <div class="login-hero-wrap">
+        <img id="login-hero-banner" class="login-hero-banner" src="/src/assets/images/anime_login_banner_1796867196751.jpg" alt="五大二次元職業少女戰隊主視覺" referrerpolicy="no-referrer" />
+        <div class="login-hero-scrim"></div>
       </div>
-      <div class="form-group">
-        <label for="input-room">房間代碼</label>
-        <input id="input-room" type="text" maxlength="12" value="BOSS01" placeholder="輸入相同代碼即可同房" />
+      <div class="login-form-body">
+        <h1>⚔️ 背包戰爭：315神兵連攜版</h1>
+        <p class="subtitle">二次元萌娘揮舞神兵 × 5 大職業 315 道具｜鄰近星號、團隊連攜爆發與四大 Boss</p>
+        <div class="form-group">
+          <label for="input-name">玩家暱稱</label>
+          <input id="input-name" type="text" maxlength="16" placeholder="輸入暱稱（例如：蔥音勇者）" />
+        </div>
+        <div class="form-group">
+          <label for="input-room">房間代碼</label>
+          <input id="input-room" type="text" maxlength="12" value="BOSS01" placeholder="輸入相同代碼即可同房" />
+        </div>
+        <button id="btn-join" class="btn-primary">進入房間大廳</button>
+        <p id="lobby-error" class="error-text"></p>
       </div>
-      <button id="btn-join" class="btn-primary">進入房間大廳</button>
-      <p id="lobby-error" class="error-text"></p>
     </div>
   </div>
 
@@ -62,7 +68,7 @@
     <div id="game-container" class="hidden">
       <header class="top-hud">
         <!-- Boss 資訊與負面狀態欄 -->
-        <div class="hud-box boss-box">
+        <div class="hud-box boss-box" id="boss-hud-box">
           <div class="boss-main-flex">
             <canvas id="boss-portrait" class="boss-portrait" width="84" height="84"></canvas>
             <div class="boss-info-col">
@@ -86,10 +92,10 @@
 
           <div id="boss-charge-box" class="boss-charge-box hidden">
             <div class="charge-header">
-              <span id="boss-charge-label">⚠️ 毀滅蓄力中！</span>
-              <span id="boss-charge-progress">0 / 140</span>
+              <span id="boss-charge-label" class="charge-alert-label">⚠️ 終極大招蓄力中！</span>
+              <span id="boss-charge-progress" class="charge-progress-num">0 / 140</span>
             </div>
-            <div class="mini-bar-wrap"><div id="boss-charge-fill" class="bar-fill charge-fill"></div></div>
+            <div class="mini-bar-wrap charge-bar-wrap"><div id="boss-charge-fill" class="bar-fill charge-fill"></div></div>
           </div>
         </div>
 
@@ -104,6 +110,7 @@
           <div class="room-actions">
             <button id="btn-next-stage" class="btn-next-stage hidden">🔥 挑戰下一關</button>
             <button id="btn-pause" class="btn-pause">⏸️ 暫停 (Space)</button>
+            <button id="btn-mute" class="btn-secondary btn-mute" title="切換戰鬥音效（內建防爆音限流混音）">🔊 音效</button>
             <button id="btn-back-lobby" class="btn-secondary">大廳</button>
             <button id="btn-restart" class="btn-secondary">重開本關</button>
           </div>
@@ -239,6 +246,7 @@
   <div id="banner" class="banner hidden"></div>
 
   <script src="/shared/gameRules.js"></script>
+  <script src="/shared/audioLimiter.js"></script>
   <script src="/shared/items/berserkerItems.js"></script>
   <script src="/shared/items/paladinItems.js"></script>
   <script src="/shared/items/rangerItems.js"></script>
@@ -246,6 +254,7 @@
   <script src="/shared/items/alchemistItems.js"></script>
   <script src="/shared/items/sharedItems.js"></script>
   <script src="/shared/classesAndItems.js"></script>
+  <script src="animeAssets.js"></script>
   <script src="itemSprites.js"></script>
   <script src="game.js"></script>
 </body>
