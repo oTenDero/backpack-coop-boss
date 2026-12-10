@@ -3,14 +3,28 @@ const path = require('path');
 const express = require('express');
 const WebSocket = require('ws');
 
+const GiIconsPkg = require('react-icons/gi');
 const StatPipeline = require('./shared/statPipeline');
 const {
+  REGISTERED_GI_ICONS,
+  FALLBACK_GI_ICON
+} = require('./shared/giIconMapper');
+const {
   STAMINA_CONFIG,
+  PERSONAL_GOLD_CONFIG,
+  CHAOS_DUST_CONFIG,
+  CHAOS_MUTATIONS,
   getShopRarityOdds,
   rollShopWithClassWeights,
   evaluateBoardStaminaProfile,
   computeBloodErosionDamage,
-  computeShieldDetonationDamage
+  computeShieldDetonationDamage,
+  getPersonalStartGold,
+  computeDamagePerPersonalGold,
+  getBossMilestonePersonalGold,
+  getStageClearPersonalGold,
+  clampChaosDust,
+  rollChaosMutation
 } = require('./shared/gameRules');
 const {
   STAGES,
@@ -20,6 +34,55 @@ const {
   SHARED_ITEMS_BY_RARITY,
   getRotatedGeometry
 } = require('./shared/classesAndItems');
+
+function extractGiSvgData(iconFn) {
+  if (typeof iconFn !== 'function') return null;
+  const src = iconFn.toString();
+  const startToken = 'GenIcon(';
+  const startIdx = src.indexOf(startToken);
+  if (startIdx === -1) return null;
+  const endIdx = src.lastIndexOf(')(props)');
+  if (endIdx <= startIdx) return null;
+  try {
+    const tree = JSON.parse(src.slice(startIdx + startToken.length, endIdx));
+    const paths = [];
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.tag === 'path' && node.attr && node.attr.d) {
+        paths.push({ d: node.attr.d, fillOpacity: node.attr.fillOpacity || null });
+      }
+      if (Array.isArray(node.child)) {
+        for (const ch of node.child) walk(ch);
+      }
+    };
+    walk(tree);
+    if (paths.length === 0) return null;
+    return {
+      vb: (tree.attr && tree.attr.viewBox) || '0 0 512 512',
+      paths
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildGiIconBundleJs() {
+  const bundle = {};
+  const names = new Set([...REGISTERED_GI_ICONS, FALLBACK_GI_ICON]);
+  for (const name of names) {
+    const data = extractGiSvgData(GiIconsPkg[name]);
+    if (data) bundle[name] = data;
+  }
+  if (!bundle[FALLBACK_GI_ICON]) {
+    bundle[FALLBACK_GI_ICON] = {
+      vb: '0 0 512 512',
+      paths: [{ d: 'M256 24.585L51.47 118.989 256 213.394l204.53-94.405zM38.998 133.054v258.353L247 487.415V229.063zm434.004 0L265 229.063v258.352l208.002-96.008z' }]
+    };
+  }
+  return `window.GiIcons = ${JSON.stringify(bundle)};\n`;
+}
+
+const GI_ICON_BUNDLE_JS = buildGiIconBundleJs();
 
 const PORT = process.env.PORT || 3000;
 const TICK_RATE = 20;
@@ -125,6 +188,10 @@ function buildBossForStage(stageNum) {
     hp: cfg.hp,
     maxHp: cfg.hp,
     phase: 1,
+    phaseShield: 0,
+    phaseShieldMax: 0,
+    phaseShieldThresholds: [70, 40],
+    nextMilestonePct: 90,
     attackDamage: cfg.attackDamage,
     attackInterval: cfg.attackInterval,
     attackTimer: 0,
@@ -195,6 +262,26 @@ function createRoom(code) {
     return [];
   });
 
+  // 6. 命運大輪盤【混沌突變】詞條修飾
+  pipeline.registerProvider('chaos_mutation', (ctx) => {
+    const mut = ctx.item && ctx.item.mutation;
+    if (!mut) return [];
+    const mods = [];
+    if (mut.powerMult && mut.powerMult !== 1.0) {
+      mods.push({ stat: 'damage', op: 'mul', value: mut.powerMult });
+      mods.push({ stat: 'shield', op: 'mul', value: mut.powerMult });
+      mods.push({ stat: 'heal', op: 'mul', value: mut.powerMult });
+      mods.push({ stat: 'staminaGain', op: 'mul', value: mut.powerMult });
+    }
+    if (mut.hasteBonus && mut.hasteBonus !== 0) {
+      mods.push({ stat: 'cooldownSpeed', op: 'pctAdd', value: mut.hasteBonus });
+    }
+    if (mut.staminaMult && mut.staminaMult !== 1.0 && ctx.def && ctx.def.staminaCost > 0) {
+      mods.push({ stat: 'staminaCost', op: 'mul', value: mut.staminaMult });
+    }
+    return mods;
+  });
+
   const room = {
     code,
     statPipeline: pipeline,
@@ -205,9 +292,8 @@ function createRoom(code) {
     players: new Map(),
     boardItems: [],
     links: [],
-    gold: 36,
-    goldDamageBuffer: 0,
-    passiveGoldTimer: 0,
+    chaosDust: CHAOS_DUST_CONFIG.initial,
+    lastCoopDustTime: -999,
     elapsedTime: 0,
     dotTimer: 0,
     decayTimer: 0,
@@ -230,6 +316,30 @@ function createRoom(code) {
   };
   refreshStaminaProfile(room);
   return room;
+}
+
+function grantChaosDust(room, amount, reason = '') {
+  if (!room || amount <= 0) return false;
+  const before = room.chaosDust;
+  room.chaosDust = clampChaosDust(room.chaosDust + amount);
+  const gained = room.chaosDust - before;
+  if (gained > 0) {
+    room.pendingEvents.push({
+      type: 'chaos_dust_gain',
+      amount: gained,
+      total: room.chaosDust,
+      reason
+    });
+    return true;
+  }
+  return false;
+}
+
+function grantPersonalGoldToAll(room, amount) {
+  if (!room || amount <= 0) return;
+  for (const p of room.players.values()) {
+    p.gold += amount;
+  }
 }
 
 function addTeamBuff(room, id, stacks) {
@@ -270,9 +380,8 @@ function startBattle(room, stageNum = room.selectedStage) {
   room.pausedBy = '';
   room.boardItems = [];
   room.links = [];
-  room.gold = cfg.startGold;
-  room.goldDamageBuffer = 0;
-  room.passiveGoldTimer = 0;
+  room.chaosDust = CHAOS_DUST_CONFIG.initial;
+  room.lastCoopDustTime = -999;
   room.elapsedTime = 0;
   room.dotTimer = 0;
   room.decayTimer = 0;
@@ -291,12 +400,16 @@ function startBattle(room, stageNum = room.selectedStage) {
   room.boss = buildBossForStage(cfg.stage);
   refreshStaminaProfile(room);
   room.metrics = { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] };
+  const startGold = getPersonalStartGold(cfg.stage);
   room.pendingEvents = [
-    { type: 'banner', text: `第 ${cfg.stage} 關開始！迎戰【${cfg.name}】（每 ${cfg.cleanseInterval}s 會淨化負面）` }
+    { type: 'banner', text: `第 ${cfg.stage} 關開始！迎戰【${cfg.name}】｜每人起始 ${startGold}💰・團隊混沌星塵 ${room.chaosDust}/${CHAOS_DUST_CONFIG.max}` }
   ];
 
   const bossHpPct = getBossHpPercent(room);
   for (const p of room.players.values()) {
+    p.gold = startGold;
+    p.goldDamageBuffer = 0;
+    p.passiveGoldFrac = 0;
     p.shop = rollShopForClass(p.classId, bossHpPct);
     p.stash = [];
     p.triggerCounter = 0;
@@ -308,14 +421,15 @@ function advanceNextStage(room) {
   const cfg = STAGES[nextNum];
   if (!cfg) return;
 
-  const prevCfg = STAGES[room.boss.stage];
-  const bonus = prevCfg ? prevCfg.clearBonusGold : 30;
+  const bonus = getStageClearPersonalGold(room.boss.stage);
 
   room.selectedStage = nextNum;
   room.status = 'playing';
   room.paused = false;
   room.pausedBy = '';
-  room.gold += bonus;
+  grantPersonalGoldToAll(room, bonus);
+  room.chaosDust = clampChaosDust(room.chaosDust + 1);
+  room.lastCoopDustTime = -999;
   room.elapsedTime = 0;
   room.dotTimer = 0;
   room.decayTimer = 0;
@@ -337,26 +451,81 @@ function advanceNextStage(room) {
   refreshStaminaProfile(room);
   const bossHpPct = getBossHpPercent(room);
   for (const p of room.players.values()) {
+    p.goldDamageBuffer = 0;
     p.shop = rollShopForClass(p.classId, bossHpPct);
   }
 
   room.pendingEvents = [
     {
       type: 'banner',
-      text: `🔥 進入第 ${nextNum} 關【${cfg.name}】（HP ${cfg.hp}）！全隊回滿並獲得 +${bonus}💰 賞金！`
+      text: `🔥 進入第 ${nextNum} 關【${cfg.name}】（HP ${cfg.hp}）！每人獲得 +${bonus}💰 個人賞金、團隊 +1 混沌星塵！`
     }
   ];
 }
 
 function dealDirectDamageToBoss(room, amount) {
   if (amount <= 0) return 0;
-  room.boss.hp = Math.max(0, room.boss.hp - amount);
+
+  // 若 Boss 處於階段護盾狀態，優先消耗階段護盾；擊破即獎勵團隊 +1 混沌星塵
+  let remainingDmg = amount;
+  if (room.boss.phaseShield > 0) {
+    const absorbed = Math.min(room.boss.phaseShield, remainingDmg);
+    room.boss.phaseShield = Math.max(0, room.boss.phaseShield - absorbed);
+    remainingDmg -= absorbed;
+    if (room.boss.phaseShield === 0) {
+      room.boss.phaseShieldMax = 0;
+      room.boss.stunTimer = Math.max(room.boss.stunTimer, 1.5);
+      const gained = grantChaosDust(room, CHAOS_DUST_CONFIG.gainOnPhaseBreak, '擊破 Boss 階段護盾');
+      room.pendingEvents.push({
+        type: 'banner',
+        text: gained
+          ? '💥 擊破 Boss 階段護盾！團隊獲得 +1 混沌星塵✨！'
+          : '💥 擊破 Boss 階段護盾！（混沌星塵已達上限 10）'
+      });
+    }
+  }
+
+  if (remainingDmg > 0) {
+    room.boss.hp = Math.max(0, room.boss.hp - remainingDmg);
+  }
   room.metrics.totalDamage += amount;
-  room.goldDamageBuffer += amount;
-  const earned = Math.floor(room.goldDamageBuffer / 24);
-  if (earned > 0) {
-    room.goldDamageBuffer -= earned * 24;
-    room.gold += earned;
+
+  // 依 Boss 最大血量與人數動態折算每人獨立金幣
+  const dmgPerGold = computeDamagePerPersonalGold(room.boss.maxHp, room.players.size);
+  for (const p of room.players.values()) {
+    p.goldDamageBuffer = (p.goldDamageBuffer || 0) + amount;
+    const earned = Math.floor(p.goldDamageBuffer / dmgPerGold);
+    if (earned > 0) {
+      p.goldDamageBuffer -= earned * dmgPerGold;
+      p.gold += earned;
+    }
+  }
+
+  // Boss 每掉 10% 血量：每位玩家各自獲得階段賞金
+  const hpPct = getBossHpPercent(room);
+  while (room.boss.nextMilestonePct > 0 && hpPct <= room.boss.nextMilestonePct) {
+    const milestonePct = room.boss.nextMilestonePct;
+    room.boss.nextMilestonePct -= PERSONAL_GOLD_CONFIG.milestoneStepPct;
+    const reward = getBossMilestonePersonalGold(room.boss.stage);
+    grantPersonalGoldToAll(room, reward);
+    room.pendingEvents.push({
+      type: 'toast',
+      text: `💰 Boss 血量跌破 ${milestonePct}%！每位玩家各自獲得 +${reward} 個人金幣！`
+    });
+  }
+
+  // Boss 跌破 70% / 40% 血量時展開【階段護盾】，擊破可獲得 +1 混沌星塵
+  if (room.boss.hp > 0 && Array.isArray(room.boss.phaseShieldThresholds) && room.boss.phaseShieldThresholds.length > 0) {
+    if (hpPct <= room.boss.phaseShieldThresholds[0] && room.boss.phaseShield <= 0) {
+      room.boss.phaseShieldThresholds.shift();
+      const shieldHp = Math.max(180, Math.round(room.boss.maxHp * 0.045));
+      room.boss.phaseShield = shieldHp;
+      room.boss.phaseShieldMax = shieldHp;
+      room.pendingEvents.push({
+        type: 'toast',
+        text: `🛡️ ${room.boss.name} 展開【階段護盾 (${shieldHp})】！擊破可獲得 +1 混沌星塵✨！`
+      });
+    }
   }
 
   if (room.boss.charging) {
@@ -364,10 +533,13 @@ function dealDirectDamageToBoss(room, amount) {
     if (room.boss.charging.damageTaken >= room.boss.charging.damageNeeded) {
       room.boss.charging = null;
       room.boss.stunTimer = 2.5;
-      room.gold += 6;
+      grantPersonalGoldToAll(room, PERSONAL_GOLD_CONFIG.chargeInterruptBonus);
+      const gained = grantChaosDust(room, CHAOS_DUST_CONFIG.gainOnPhaseBreak, '打斷 Boss 蓄力護盾');
       room.pendingEvents.push({
         type: 'banner',
-        text: '⚡ 成功打斷 Boss 蓄力！Boss 暈眩 2.5 秒並掉落 +6 金幣！'
+        text: gained
+          ? `⚡ 打斷 Boss 蓄力！每人 +${PERSONAL_GOLD_CONFIG.chargeInterruptBonus}💰，團隊 +1 混沌星塵✨！`
+          : `⚡ 打斷 Boss 蓄力！每人 +${PERSONAL_GOLD_CONFIG.chargeInterruptBonus}💰！`
       });
     }
   }
@@ -656,6 +828,10 @@ function resolveCoopSynergy(room, item, def, currentHeal) {
   }
 
   if (fired) {
+    if (room.elapsedTime - room.lastCoopDustTime >= CHAOS_DUST_CONFIG.coopGainCooldownSec) {
+      room.lastCoopDustTime = room.elapsedTime;
+      grantChaosDust(room, CHAOS_DUST_CONFIG.gainOnCoopReaction, `[團隊連攜] ${coop.label}`);
+    }
     room.pendingEvents.push({
       type: 'coop_reaction',
       itemId: item.id,
@@ -701,11 +877,14 @@ function tickRoom(room) {
     const stageCfg = STAGES[room.boss.stage] || STAGES[1];
     room.elapsedTime += DT;
 
-    // 1. 被動金幣與戰術指令冷卻
-    room.passiveGoldTimer += DT;
-    if (room.passiveGoldTimer >= 1.0) {
-      room.passiveGoldTimer -= 1.0;
-      room.gold += 1;
+    // 1. 每位玩家獨立被動低保金幣與戰術指令冷卻
+    for (const p of room.players.values()) {
+      p.passiveGoldFrac = (p.passiveGoldFrac || 0) + PERSONAL_GOLD_CONFIG.basePassivePerSec * DT;
+      if (p.passiveGoldFrac >= 1.0) {
+        const gain = Math.floor(p.passiveGoldFrac);
+        p.passiveGoldFrac -= gain;
+        p.gold += gain;
+      }
     }
     if (room.overdriveRemaining > 0) {
       room.overdriveRemaining = Math.max(0, room.overdriveRemaining - DT);
@@ -743,6 +922,10 @@ function tickRoom(room) {
           if (erosionDmg > 0) {
             dealDirectDamageToBoss(room, erosionDmg);
             room.metrics.recentLog.push({ t: room.elapsedTime, dmg: erosionDmg, heal: 0, shield: 0 });
+            if (room.elapsedTime - room.lastCoopDustTime >= CHAOS_DUST_CONFIG.coopGainCooldownSec) {
+              room.lastCoopDustTime = room.elapsedTime;
+              grantChaosDust(room, CHAOS_DUST_CONFIG.gainOnCoopReaction, '血蝕反應');
+            }
             room.pendingEvents.push({
               type: 'coop_reaction',
               reactionId: 'blood_erosion_tick',
@@ -883,11 +1066,16 @@ function tickRoom(room) {
           baseDmg += room.teamBuffs.resonance * 3;
         }
 
-        // 施加道具內建正負面狀態
+        // 施加道具內建正負面狀態與混沌突變附加效果
         if (def.addBuff) addTeamBuff(room, def.addBuff.id, def.addBuff.stacks);
         if (def.addBuff2) addTeamBuff(room, def.addBuff2.id, def.addBuff2.stacks);
         if (def.addDebuff) addBossDebuff(room, def.addDebuff.id, def.addDebuff.stacks);
         if (def.addDebuff2) addBossDebuff(room, def.addDebuff2.id, def.addDebuff2.stacks);
+        if (item.mutation) {
+          if (item.mutation.extraBuff) addTeamBuff(room, item.mutation.extraBuff.id, item.mutation.extraBuff.stacks);
+          if (item.mutation.extraDebuff) addBossDebuff(room, item.mutation.extraDebuff.id, item.mutation.extraDebuff.stacks);
+          if (item.mutation.extraHeal) heal += item.mutation.extraHeal;
+        }
 
         // 處理道具專屬連動（共鳴增幅 / 引爆消耗 / 護盾引爆 / 條件追加）
         let comboBurstDmg = 0;
@@ -1156,7 +1344,9 @@ function tickRoom(room) {
     paused: room.paused,
     pausedBy: room.pausedBy,
     elapsedTime: Number(room.elapsedTime.toFixed(1)),
-    gold: room.gold,
+    chaosDust: room.chaosDust,
+    chaosDustMax: CHAOS_DUST_CONFIG.max,
+    rouletteCost: CHAOS_DUST_CONFIG.rouletteCost,
     shopOdds,
     staminaProfile,
     metrics: getLiveMetrics(room),
@@ -1184,6 +1374,8 @@ function tickRoom(room) {
       hp: Math.round(room.boss.hp),
       maxHp: room.boss.maxHp,
       phase: room.boss.phase,
+      phaseShield: Math.round(room.boss.phaseShield || 0),
+      phaseShieldMax: Math.round(room.boss.phaseShieldMax || 0),
       attackDamage: room.boss.attackDamage,
       attackInterval: room.boss.attackInterval,
       attackTimer: Number(room.boss.attackTimer.toFixed(2)),
@@ -1203,7 +1395,8 @@ function tickRoom(room) {
     players: Array.from(room.players.values()).map((p) => ({
       id: p.id,
       name: p.name,
-      classId: p.classId
+      classId: p.classId,
+      gold: p.gold
     })),
     boardItems: room.boardItems.map((it) => ({
       id: it.id,
@@ -1219,6 +1412,7 @@ function tickRoom(room) {
       effectiveStaminaCost: Number((it.effectiveStaminaCost !== undefined ? it.effectiveStaminaCost : ITEM_DEFS[it.key].staminaCost).toFixed(1)),
       outOfStamina: Boolean(it.outOfStamina),
       pantingRemaining: Number((it.pantingRemaining || 0).toFixed(2)),
+      mutation: it.mutation || null,
       adjSummary: it.adjSummary || { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
     })),
     links: room.links,
@@ -1235,6 +1429,7 @@ function tickRoom(room) {
             id: player.id,
             name: player.name,
             classId: player.classId,
+            gold: player.gold,
             shop: player.shop,
             stash: player.stash
           }
@@ -1247,6 +1442,11 @@ function tickRoom(room) {
 }
 
 const app = express();
+app.get('/shared/giIconBundle.js', (_req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(GI_ICON_BUNDLE_JS);
+});
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/shared', express.static(path.join(__dirname, 'shared')));
 app.use('/src/assets', express.static(path.join(__dirname, 'src', 'assets')));
@@ -1291,6 +1491,9 @@ wss.on('connection', (ws) => {
         name: nickname,
         classId: defaultClass,
         ws,
+        gold: getPersonalStartGold(room.selectedStage),
+        goldDamageBuffer: 0,
+        passiveGoldFrac: 0,
         shop: rollShopForClass(defaultClass, getBossHpPercent(room)),
         stash: [],
         triggerCounter: 0
@@ -1397,9 +1600,55 @@ wss.on('connection', (ws) => {
         break;
       }
 
+      case 'chaos_roulette': {
+        if (currentRoom.chaosDust < CHAOS_DUST_CONFIG.rouletteCost) {
+          return sendError(`混沌星塵不足（需要 ${CHAOS_DUST_CONFIG.rouletteCost} 顆，目前 ${currentRoom.chaosDust} 顆）！`);
+        }
+        if (currentRoom.boardItems.length === 0) {
+          return sendError('棋盤上尚未擺放任何道具，無法啟動命運大輪盤！');
+        }
+        currentRoom.chaosDust = clampChaosDust(currentRoom.chaosDust - CHAOS_DUST_CONFIG.rouletteCost);
+        const target = currentRoom.boardItems[Math.floor(Math.random() * currentRoom.boardItems.length)];
+        const targetDef = ITEM_DEFS[target.key];
+        const mutation = rollChaosMutation(targetDef, Math.random, target.mutation ? target.mutation.id : null);
+        target.mutation = mutation;
+        refreshStaminaProfile(currentRoom);
+
+        // 組裝 8 格輪盤切片（確保包含本次擲出的突變並精準停在 landingIndex）
+        const decoys = CHAOS_MUTATIONS.filter((m) => m.id !== mutation.id)
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 7);
+        const landingIndex = Math.floor(Math.random() * 8);
+        const wheelSlices = [];
+        let decoyPtr = 0;
+        for (let i = 0; i < 8; i++) {
+          const src = i === landingIndex ? mutation : decoys[decoyPtr++];
+          wheelSlices.push({
+            id: src.id,
+            name: src.name,
+            icon: src.icon,
+            tier: src.tier,
+            color: src.color
+          });
+        }
+
+        currentRoom.pendingEvents.push({
+          type: 'chaos_roulette',
+          casterName: currentPlayer.name,
+          itemId: target.id,
+          itemKey: target.key,
+          itemName: targetDef ? targetDef.name : target.key,
+          itemRarity: targetDef ? targetDef.rarity : 'common',
+          mutation,
+          wheelSlices,
+          landingIndex
+        });
+        break;
+      }
+
       case 'refresh_shop': {
-        if (currentRoom.gold < REFRESH_COST) return sendError('全隊金幣不足，無法刷新商店！');
-        currentRoom.gold -= REFRESH_COST;
+        if (currentPlayer.gold < REFRESH_COST) return sendError('個人金幣不足，無法刷新商店！');
+        currentPlayer.gold -= REFRESH_COST;
         currentPlayer.shop = rollShopForClass(currentPlayer.classId, getBossHpPercent(currentRoom));
         break;
       }
@@ -1408,11 +1657,11 @@ wss.on('connection', (ws) => {
         const slot = currentPlayer.shop[Number(msg.shopIndex)];
         if (!slot || slot.bought) return;
         const def = ITEM_DEFS[slot.key];
-        if (currentRoom.gold < def.cost) return sendError('全隊金幣不足！');
+        if (currentPlayer.gold < def.cost) return sendError('個人金幣不足！');
         if (currentPlayer.stash.length >= 12) return sendError('個人暫存區已滿（上限 12 件）！');
-        currentRoom.gold -= def.cost;
+        currentPlayer.gold -= def.cost;
         slot.bought = true;
-        currentPlayer.stash.push({ id: genId(), key: slot.key });
+        currentPlayer.stash.push({ id: genId(), key: slot.key, mutation: null });
         break;
       }
 
@@ -1423,10 +1672,10 @@ wss.on('connection', (ws) => {
         const x = Number(msg.x);
         const y = Number(msg.y);
         const rotation = ((Number(msg.rotation) || 0) % 4 + 4) % 4;
-        if (currentRoom.gold < def.cost) return sendError('全隊金幣不足！');
+        if (currentPlayer.gold < def.cost) return sendError('個人金幣不足！');
         if (!canPlace(currentRoom.boardItems, slot.key, x, y, rotation)) return sendError('無法放置（重疊或超出邊界）');
 
-        currentRoom.gold -= def.cost;
+        currentPlayer.gold -= def.cost;
         slot.bought = true;
         currentRoom.boardItems.push({
           id: genId(),
@@ -1443,6 +1692,7 @@ wss.on('connection', (ws) => {
           effectiveStaminaCost: def.staminaCost,
           outOfStamina: false,
           pantingRemaining: 0,
+          mutation: null,
           adjMods: [],
           adjSummary: { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
         });
@@ -1476,6 +1726,7 @@ wss.on('connection', (ws) => {
           effectiveStaminaCost: def.staminaCost,
           outOfStamina: false,
           pantingRemaining: 0,
+          mutation: st.mutation || null,
           adjMods: [],
           adjSummary: { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
         });
@@ -1508,7 +1759,7 @@ wss.on('connection', (ws) => {
         }
         if (currentPlayer.stash.length >= 12) return sendError('個人暫存區已滿！');
         currentRoom.boardItems.splice(idx, 1);
-        currentPlayer.stash.push({ id: genId(), key: item.key });
+        currentPlayer.stash.push({ id: genId(), key: item.key, mutation: item.mutation || null });
         computeAdjacency(currentRoom);
         break;
       }
@@ -1517,7 +1768,7 @@ wss.on('connection', (ws) => {
         const idx = currentPlayer.stash.findIndex((s) => s.id === msg.stashId);
         if (idx === -1) return;
         const [removed] = currentPlayer.stash.splice(idx, 1);
-        currentRoom.gold += Math.floor(ITEM_DEFS[removed.key].cost / 2);
+        currentPlayer.gold += Math.floor(ITEM_DEFS[removed.key].cost / 2);
         break;
       }
     }

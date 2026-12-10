@@ -1465,9 +1465,489 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   50%      { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 28px rgba(244, 63, 94, 0.78); }
 }
 
+/* ==================== 美術升級 Part 1：日系二次元 RPG 金屬裝備卡框、掃光 Shimmer、星級角標 ==================== */
+.rpg-icon-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  padding: 2px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: linear-gradient(145deg, #475569, #1e293b 48%, #64748b);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.rpg-icon-frame.tooltip-frame { width: 46px; height: 46px; border-radius: 10px; }
+.rpg-icon-frame.roulette-frame { width: 64px; height: 64px; border-radius: 14px; }
+
+.rpg-icon-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b1120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rpg-icon-frame.tooltip-frame .rpg-icon-inner { border-radius: 8px; }
+.rpg-icon-frame.roulette-frame .rpg-icon-inner { border-radius: 12px; }
+
+.rpg-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* 四階稀有度金屬光澤邊框 */
+.rpg-icon-frame.rarity-common {
+  background: linear-gradient(135deg, #f8fafc 0%, #94a3b8 42%, #475569 72%, #e2e8f0 100%);
+  box-shadow: 0 3px 10px rgba(148, 163, 184, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.6);
+}
+.rpg-icon-frame.rarity-rare {
+  background: linear-gradient(135deg, #e0f2fe 0%, #38bdf8 38%, #0369a1 72%, #7dd3fc 100%);
+  box-shadow: 0 3px 14px rgba(56, 189, 248, 0.38), inset 0 1px 1px rgba(224, 242, 254, 0.75);
+}
+.rpg-icon-frame.rarity-epic {
+  background: linear-gradient(135deg, #fdf4ff 0%, #e879f9 32%, #7e22ce 68%, #f0abfc 100%);
+  box-shadow: 0 4px 16px rgba(217, 70, 239, 0.52), inset 0 1px 1.5px rgba(253, 244, 255, 0.85);
+}
+.rpg-icon-frame.rarity-legendary {
+  background: linear-gradient(135deg, #fffbeb 0%, #fde047 28%, #b45309 62%, #fef08a 86%, #f59e0b 100%);
+  box-shadow: 0 4px 20px rgba(250, 204, 21, 0.62), inset 0 1px 2px rgba(255, 251, 235, 0.95);
+}
+
+/* 斜向高光掃光（Shimmer） */
+.rpg-shimmer {
+  position: absolute;
+  inset: -35%;
+  pointer-events: none;
+  background: linear-gradient(
+    120deg,
+    rgba(255, 255, 255, 0) 32%,
+    rgba(255, 255, 255, 0.42) 48%,
+    rgba(255, 255, 255, 0.72) 52%,
+    rgba(255, 255, 255, 0) 66%
+  );
+  transform: translateX(-125%) skewX(-18deg);
+  animation: rpgShimmerSweep 4.8s ease-in-out infinite;
+}
+.rpg-icon-frame.rarity-common .rpg-shimmer { opacity: 0.24; animation-duration: 6.8s; }
+.rpg-icon-frame.rarity-rare .rpg-shimmer { opacity: 0.45; animation-duration: 5.0s; }
+.rpg-icon-frame.rarity-epic .rpg-shimmer {
+  opacity: 0.74;
+  background: linear-gradient(120deg, rgba(255,255,255,0) 30%, rgba(240,171,252,0.5) 47%, rgba(255,255,255,0.85) 52%, rgba(255,255,255,0) 68%);
+  animation-duration: 3.6s;
+}
+.rpg-icon-frame.rarity-legendary .rpg-shimmer {
+  opacity: 0.92;
+  background: linear-gradient(120deg, rgba(255,255,255,0) 26%, rgba(254,240,138,0.6) 46%, rgba(255,255,255,0.95) 51%, rgba(255,255,255,0) 70%);
+  animation-duration: 2.8s;
+}
+
+@keyframes rpgShimmerSweep {
+  0%, 42% { transform: translateX(-130%) skewX(-18deg); }
+  74%, 100% { transform: translateX(135%) skewX(-18deg); }
+}
+
+/* 星級角標（★ / ★★ / ★★★ / ★★★★） */
+.rpg-stars-badge {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  padding: 0px 4px 1px;
+  border-radius: 5px;
+  background: rgba(8, 13, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 8.5px;
+  line-height: 1.15;
+  letter-spacing: -0.6px;
+  font-weight: 900;
+  pointer-events: none;
+  z-index: 3;
+}
+.rpg-icon-frame.rarity-common .rpg-stars-badge { color: #e2e8f0; border-color: rgba(203, 213, 225, 0.45); }
+.rpg-icon-frame.rarity-rare .rpg-stars-badge { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.65); text-shadow: 0 0 5px rgba(56, 189, 248, 0.7); }
+.rpg-icon-frame.rarity-epic .rpg-stars-badge { color: #f0abfc; border-color: rgba(217, 70, 239, 0.78); text-shadow: 0 0 6px rgba(217, 70, 239, 0.9); }
+.rpg-icon-frame.rarity-legendary .rpg-stars-badge { color: #fde047; border-color: rgba(250, 204, 21, 0.9); text-shadow: 0 0 7px rgba(250, 204, 21, 0.95); }
+
+/* 混沌突變角標與卡片紫色光暈 */
+.rpg-mutation-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #9333ea, #c026d3);
+  border: 1px solid #f5d0fe;
+  color: #ffffff;
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 8px rgba(192, 38, 211, 0.85);
+  z-index: 4;
+}
+.item-card.cant-afford:not(.bought) {
+  opacity: 0.68;
+}
+.item-card.cant-afford:not(.bought) .item-price {
+  color: #f87171;
+}
+.item-card.is-mutated {
+  box-shadow: inset 0 0 18px rgba(168, 85, 247, 0.32), 0 0 10px rgba(192, 38, 211, 0.25);
+}
+
+/* Tooltip 圖示預覽與混沌突變區塊 */
+.tooltip-head-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 6px;
+}
+.tooltip-head-info { flex: 1; min-width: 0; }
+.tooltip-mutation-box {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(88, 28, 135, 0.42), rgba(134, 25, 143, 0.28));
+  border: 1px solid #c084fc;
+  color: #f3e8ff;
+  font-size: 11.5px;
+  line-height: 1.42;
+}
+.tooltip-mutation-box.tier-cursed {
+  background: linear-gradient(135deg, rgba(51, 65, 85, 0.52), rgba(30, 41, 59, 0.65));
+  border-color: #94a3b8;
+  color: #cbd5e1;
+}
+
+/* Boss 階段護盾覆蓋條 */
+.boss-phase-shield-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.88), rgba(56, 189, 248, 0.92));
+  box-shadow: 0 0 12px rgba(192, 132, 252, 0.85);
+  transition: width 0.12s linear;
+  pointer-events: none;
+}
+
+/* ==================== 團隊共用資源【混沌星塵 (Chaos Dust)】頂部中央共享條 ==================== */
+.chaos-dust-panel {
+  margin: 5px 0 6px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(46, 16, 101, 0.88), rgba(24, 14, 48, 0.94));
+  border: 1.5px solid rgba(192, 132, 252, 0.62);
+  box-shadow: 0 0 18px rgba(147, 51, 234, 0.28), inset 0 0 14px rgba(217, 70, 239, 0.14);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.chaos-dust-panel.dust-pulse {
+  border-color: #f0abfc;
+  box-shadow: 0 0 26px rgba(217, 70, 239, 0.72), inset 0 0 18px rgba(240, 171, 252, 0.34);
+}
+.chaos-dust-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 5px;
+}
+.chaos-dust-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e9d5ff;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+.chaos-dust-count {
+  font-size: 12px;
+  font-weight: 900;
+  color: #f5d0fe;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 8px rgba(217, 70, 239, 0.75);
+}
+.btn-chaos-roulette {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid #f0abfc;
+  background: linear-gradient(135deg, #9333ea 0%, #c026d3 55%, #7e22ce 100%);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 0 14px rgba(192, 38, 211, 0.55);
+  transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+}
+.btn-chaos-roulette:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.02);
+  filter: brightness(1.14);
+  box-shadow: 0 0 20px rgba(232, 121, 249, 0.85);
+}
+.btn-chaos-roulette:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  box-shadow: none;
+  border-color: #4c1d95;
+  background: #24133f;
+  color: #a78bfa;
+}
+.chaos-dust-pips {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+}
+.dust-pip {
+  height: 9px;
+  border-radius: 3px;
+  background: rgba(15, 10, 30, 0.82);
+  border: 1px solid rgba(139, 92, 246, 0.36);
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+.dust-pip.filled {
+  background: linear-gradient(180deg, #f5d0fe 0%, #c084fc 45%, #7e22ce 100%);
+  border-color: #f5d0fe;
+  box-shadow: 0 0 8px rgba(217, 70, 239, 0.8);
+}
+.dust-pip.just-gained {
+  animation: dustPipPop 0.55s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+@keyframes dustPipPop {
+  0%   { transform: scale(0.75); }
+  50%  { transform: scale(1.32); }
+  100% { transform: scale(1); }
+}
+
+/* ==================== 命運大輪盤（紫色華麗轉動演出層） ==================== */
+.chaos-roulette-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1350;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(9, 5, 22, 0.76);
+  padding: 16px;
+}
+.chaos-roulette-card {
+  width: 560px;
+  max-width: 96vw;
+  background: linear-gradient(160deg, #1b0b33 0%, #110924 55%, #1e0b36 100%);
+  border: 2px solid #c084fc;
+  border-radius: 18px;
+  padding: 16px 20px 18px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72), 0 0 42px rgba(192, 38, 211, 0.48), inset 0 0 28px rgba(168, 85, 247, 0.18);
+  animation: rouletteCardIn 0.24s cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+@keyframes rouletteCardIn {
+  from { opacity: 0; transform: scale(0.92) translateY(10px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+.roulette-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.roulette-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.roulette-title-wrap h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 900;
+  color: #fdf4ff;
+  text-shadow: 0 0 14px rgba(217, 70, 239, 0.85);
+}
+.roulette-pill {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(192, 38, 211, 0.28);
+  border: 1px solid #f0abfc;
+  color: #f5d0fe;
+  font-size: 11px;
+  font-weight: 800;
+}
+.roulette-close-btn {
+  border: 1px solid #6b21a8;
+  background: rgba(59, 7, 100, 0.7);
+  color: #e9d5ff;
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.roulette-close-btn:hover { background: #7e22ce; color: #ffffff; }
+.roulette-subtitle {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #d8b4fe;
+}
+
+.roulette-body {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 18px;
+  align-items: center;
+}
+.roulette-wheel-stage {
+  position: relative;
+  width: 224px;
+  height: 224px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.roulette-outer-glow {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px dashed rgba(232, 121, 249, 0.65);
+  box-shadow: 0 0 32px rgba(192, 38, 211, 0.58), inset 0 0 24px rgba(168, 85, 247, 0.4);
+  animation: mascotAuraSpin 10s linear infinite;
+  pointer-events: none;
+}
+.roulette-pointer {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  font-size: 22px;
+  line-height: 1;
+  color: #fde047;
+  text-shadow: 0 0 12px rgba(250, 204, 21, 0.95), 0 2px 4px #000000;
+}
+.roulette-wheel-disc {
+  width: 212px;
+  height: 212px;
+  border-radius: 50%;
+  border: 3px solid #f0abfc;
+  box-shadow: 0 0 24px rgba(168, 85, 247, 0.65);
+  overflow: hidden;
+  will-change: transform;
+}
+.roulette-wheel-disc svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.roulette-center-hub {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fdf4ff 0%, #c026d3 58%, #4c1d95 100%);
+  border: 2px solid #fde047;
+  box-shadow: 0 0 16px rgba(232, 121, 249, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  color: #ffffff;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.roulette-result-box {
+  background: rgba(15, 10, 32, 0.88);
+  border: 1.5px solid rgba(192, 132, 252, 0.45);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.roulette-result-box.revealed.tier-blessed {
+  border-color: #fde047;
+  box-shadow: 0 0 24px rgba(250, 204, 21, 0.34);
+}
+.roulette-result-box.revealed.tier-volatile {
+  border-color: #e879f9;
+  box-shadow: 0 0 24px rgba(232, 121, 249, 0.42);
+}
+.roulette-result-box.revealed.tier-cursed {
+  border-color: #94a3b8;
+  box-shadow: 0 0 18px rgba(148, 163, 184, 0.28);
+}
+.roulette-target-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.roulette-target-meta { min-width: 0; }
+.roulette-item-name {
+  font-size: 15px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+.roulette-preserve-note {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #a78bfa;
+}
+.roulette-mutation-reveal {
+  min-height: 74px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(46, 16, 101, 0.45);
+  border: 1px dashed rgba(217, 70, 239, 0.55);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+.roulette-spinning-text {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e9d5ff;
+  text-align: center;
+}
+.roulette-mut-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.roulette-mut-name {
+  font-size: 15px;
+  font-weight: 900;
+}
+.roulette-tier-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 5px;
+}
+.roulette-tier-pill.blessed  { background: rgba(250, 204, 21, 0.22); color: #fde047; border: 1px solid #eab308; }
+.roulette-tier-pill.volatile { background: rgba(217, 70, 239, 0.25); color: #f0abfc; border: 1px solid #d946ef; }
+.roulette-tier-pill.cursed   { background: rgba(148, 163, 184, 0.22); color: #cbd5e1; border: 1px solid #64748b; }
+.roulette-mut-summary {
+  font-size: 12.5px;
+  color: #f8fafc;
+  line-height: 1.45;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .screen-dmg-pop { animation-duration: 0.4s; }
-  .hero-p, .guide-avatar-img, .battle-guide-avatar, .guide-aura-ring, .guide-float-particles span, .trio-mini-avatar {
+  .hero-p, .guide-avatar-img, .battle-guide-avatar, .guide-aura-ring, .guide-float-particles span, .trio-mini-avatar, .rpg-shimmer, .roulette-outer-glow {
     animation: none !important;
   }
 }
@@ -1491,4 +1971,5 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   .stage-select-grid, .class-select-grid { grid-template-columns: repeat(2, 1fr); }
   .top-hud, .bottom-panel { grid-template-columns: 1fr; }
   .compendium-grid { grid-template-columns: 1fr; }
+  .roulette-body { grid-template-columns: 1fr; }
 }

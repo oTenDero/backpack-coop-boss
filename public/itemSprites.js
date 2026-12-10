@@ -616,36 +616,17 @@
   }
 
   /**
-   * 供商店／暫存區卡片使用的圖示 URL：
-   * - 武器顯示「萌娘揮舞武器」的預覽圖（支援即時辨識初音大蔥／緋瞳賭牌／巫女御幣）
-   * - 非武器直接使用高解析發光向量 SVG Data URI（零破圖、自帶稀有度光暈）
+   * 供商店／暫存區／圖鑑／命運輪盤使用的 315 件道具圖示 URL：
+   * - 全面採用 react-icons/gi 官方 Game Icons（史詩/傳說升級華麗法陣紋章，內建 GiCube 備援）
+   * - 14×10 戰鬥棋盤上的武器仍維持可愛二次元萌娘小人動態揮舞！
    */
   function getItemSpriteDataUrl(itemKey) {
     if (spriteUrlCache.has(itemKey)) return spriteUrlCache.get(itemKey);
     const def = ITEM_DEFS[itemKey];
-    if (!def) return '';
-
-    const shouldShowChibi = def.type === 'weapon' || (def.type === 'relic' && def.cooldown > 0 && def.dmg > 0);
-    if (!shouldShowChibi) {
-      const svgUrl = buildItemSvgDataUrl(def);
-      spriteUrlCache.set(itemKey, svgUrl);
-      return svgUrl;
-    }
-
-    const off = document.createElement('canvas');
-    off.width = 64;
-    off.height = 54;
-    const octx = off.getContext('2d');
-    // 淡淡稀有度光暈底框
-    const grad = octx.createRadialGradient(32, 27, 4, 32, 27, 30);
-    grad.addColorStop(0, `${def.color || '#38bdf8'}44`);
-    grad.addColorStop(1, 'rgba(15, 23, 42, 0.12)');
-    octx.fillStyle = grad;
-    octx.fillRect(0, 0, 64, 54);
-    drawItemGraphic(octx, def, 32, 31, 1.08, 0, { timeSec: 0.4, cdRatio: 0, outOfStamina: false, phaseSeed: hashString(def.key) });
-    const url = off.toDataURL();
-    spriteUrlCache.set(itemKey, url);
-    return url;
+    if (!def) return buildItemSvgDataUrl({ key: '__fallback__', rarity: 'common', color: '#94a3b8' });
+    const svgUrl = buildItemSvgDataUrl(def);
+    spriteUrlCache.set(itemKey, svgUrl);
+    return svgUrl;
   }
 
   /**

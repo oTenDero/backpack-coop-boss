@@ -85,6 +85,7 @@
   const bossHudBoxEl = document.getElementById('boss-hud-box');
   const bossPortraitCanvas = document.getElementById('boss-portrait');
   const bossPortraitCtx = bossPortraitCanvas.getContext('2d');
+  const bossPhaseShieldFillEl = document.getElementById('boss-phase-shield-fill');
   const bossDebuffsRowEl = document.getElementById('boss-debuffs-row');
   const teamBuffsRowEl = document.getElementById('team-buffs-row');
   const teamHudBoxEl = document.getElementById('team-hud-box');
@@ -94,6 +95,19 @@
   const weaponLoadLabelEl = document.getElementById('weapon-load-label');
   const staminaBalanceLabelEl = document.getElementById('stamina-balance-label');
   const shopRarityOddsEl = document.getElementById('shop-rarity-odds');
+
+  const chaosDustPanelEl = document.getElementById('chaos-dust-panel');
+  const chaosDustCountEl = document.getElementById('chaos-dust-count');
+  const chaosDustPipsEl = document.getElementById('chaos-dust-pips');
+  const btnChaosRoulette = document.getElementById('btn-chaos-roulette');
+  const chaosRouletteOverlayEl = document.getElementById('chaos-roulette-overlay');
+  const btnCloseRoulette = document.getElementById('btn-close-roulette');
+  const rouletteSubtitleEl = document.getElementById('roulette-subtitle');
+  const rouletteWheelDiscEl = document.getElementById('roulette-wheel-disc');
+  const rouletteResultBoxEl = document.getElementById('roulette-result-box');
+  const rouletteItemFrameSlotEl = document.getElementById('roulette-item-frame-slot');
+  const rouletteItemNameEl = document.getElementById('roulette-item-name');
+  const rouletteMutationRevealEl = document.getElementById('roulette-mutation-reveal');
 
   const canvas = document.getElementById('board-canvas');
   const ctx = canvas.getContext('2d');
@@ -117,6 +131,25 @@
   const btnTacOverdrive = document.getElementById('tac-overdrive');
   const btnTacFortify = document.getElementById('tac-fortify');
   const btnTacBreathe = document.getElementById('tac-breathe');
+
+  const RARITY_STAR_MAP = { common: '★', rare: '★★', epic: '★★★', legendary: '★★★★' };
+  function buildRpgIconFrameHtml(def, spriteUrl, extraClass = '', mutation = null) {
+    const rarity = (def && def.rarity) || 'common';
+    const stars = RARITY_STAR_MAP[rarity] || '★';
+    const mutBadge = mutation
+      ? `<span class="rpg-mutation-badge" title="混沌突變：${escapeHtml(mutation.name)}">${escapeHtml(mutation.icon || '🌀')}</span>`
+      : '';
+    return `
+      <div class="rpg-icon-frame rarity-${rarity} ${extraClass}">
+        <div class="rpg-icon-inner">
+          <img class="rpg-icon-img" src="${spriteUrl}" alt="${escapeHtml((def && def.name) || '')}" loading="lazy" referrerpolicy="no-referrer" />
+          <span class="rpg-shimmer" aria-hidden="true"></span>
+        </div>
+        ${mutBadge}
+        <span class="rpg-stars-badge" aria-hidden="true">${stars}</span>
+      </div>
+    `;
+  }
 
   // 登入主視覺掛載 onError 防破圖備援
   const loginBannerImg = document.getElementById('login-hero-banner');
@@ -202,6 +235,17 @@
         // 團隊連攜專屬雙音和弦（Tier 1 高優先，不被雜音淹沒）
         makeTone('triangle', 392, 784, 0.22, gVal);
         makeTone('sine', 587, 1174, 0.34, gVal * 0.85, 0.07);
+      } else if (kind === 'chaos_dust') {
+        makeTone('sine', 660, 990, 0.16, gVal);
+        makeTone('triangle', 880, 1320, 0.22, gVal * 0.75, 0.06);
+      } else if (kind === 'roulette_spin') {
+        makeTone('triangle', 320, 760, 0.24, gVal);
+        makeTone('sine', 480, 960, 0.26, gVal * 0.7, 0.14);
+      } else if (kind === 'roulette_blessed') {
+        makeTone('triangle', 523, 784, 0.22, gVal);
+        makeTone('sine', 659, 1046, 0.32, gVal * 0.85, 0.08);
+      } else if (kind === 'roulette_cursed') {
+        makeTone('sawtooth', 320, 140, 0.28, gVal * 0.85);
       }
     } catch {
       // 忽略無音訊裝置環境錯誤
@@ -763,12 +807,159 @@
         const label = ev.label || 'Boss 攻擊';
         const txt = ev.blocked > 0 ? `${label} -${ev.hpLost} HP (格擋 ${ev.blocked})` : `${label} -${ev.hpLost} HP`;
         spawnFloatingText(canvas.width / 2, 36, txt, '#f43f5e');
+      } else if (ev.type === 'chaos_dust_gain') {
+        playSfx('chaos_dust');
+        if (chaosDustPanelEl) {
+          chaosDustPanelEl.classList.remove('dust-pulse');
+          void chaosDustPanelEl.offsetWidth;
+          chaosDustPanelEl.classList.add('dust-pulse');
+          setTimeout(() => chaosDustPanelEl.classList.remove('dust-pulse'), 650);
+        }
+        spawnScreenDamagePop(
+          window.innerWidth * 0.5,
+          104,
+          `✨ +${ev.amount} 混沌星塵 (${ev.reason || '團隊共鳴'})`,
+          'coop-arcane'
+        );
+      } else if (ev.type === 'chaos_roulette') {
+        playChaosRouletteAnimation(ev);
       } else if (ev.type === 'toast') {
         showToast(ev.text);
       } else if (ev.type === 'phase' || ev.type === 'banner') {
         showBanner(ev.text);
       }
     }
+  }
+
+  let rouletteRevealTimer = null;
+  let rouletteAutoCloseTimer = null;
+
+  function closeChaosRoulette() {
+    clearTimeout(rouletteRevealTimer);
+    clearTimeout(rouletteAutoCloseTimer);
+    if (chaosRouletteOverlayEl) chaosRouletteOverlayEl.classList.add('hidden');
+  }
+
+  function buildRouletteWheelSvg(slices) {
+    const list = Array.isArray(slices) && slices.length === 8 ? slices : [];
+    const cx = 100;
+    const cy = 100;
+    const r = 98;
+    const sliceColors = ['#3b0764', '#581c87', '#4c1d95', '#6b21a8', '#3b0764', '#701a75', '#4c1d95', '#5b21b6'];
+    let paths = '';
+
+    list.forEach((sl, idx) => {
+      const startDeg = idx * 45 - 90;
+      const endDeg = startDeg + 45;
+      const rad1 = (startDeg * Math.PI) / 180;
+      const rad2 = (endDeg * Math.PI) / 180;
+      const x1 = cx + r * Math.cos(rad1);
+      const y1 = cy + r * Math.sin(rad1);
+      const x2 = cx + r * Math.cos(rad2);
+      const y2 = cy + r * Math.sin(rad2);
+      const midDeg = idx * 45 + 22.5;
+      const midRad = ((midDeg - 90) * Math.PI) / 180;
+      const tx = cx + 64 * Math.cos(midRad);
+      const ty = cy + 64 * Math.sin(midRad);
+      const ix = cx + 43 * Math.cos(midRad);
+      const iy = cy + 43 * Math.sin(midRad);
+      const shortName = String(sl.name || '').slice(0, 4);
+      const fill = sliceColors[idx % sliceColors.length];
+
+      paths += `
+        <path d="M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z"
+              fill="${fill}" stroke="#d8b4fe" stroke-width="1.2" />
+        <text x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="14"
+              transform="rotate(${midDeg}, ${ix.toFixed(1)}, ${iy.toFixed(1)})">${escapeHtml(sl.icon || '✦')}</text>
+        <text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" dominant-baseline="central"
+              fill="#f5d0fe" font-size="8.6" font-weight="800"
+              transform="rotate(${midDeg}, ${tx.toFixed(1)}, ${ty.toFixed(1)})">${escapeHtml(shortName)}</text>
+      `;
+    });
+
+    return `<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">${paths}</svg>`;
+  }
+
+  function playChaosRouletteAnimation(ev) {
+    if (!chaosRouletteOverlayEl || !rouletteWheelDiscEl) return;
+    clearTimeout(rouletteRevealTimer);
+    clearTimeout(rouletteAutoCloseTimer);
+
+    const def = ITEM_DEFS[ev.itemKey] || { key: ev.itemKey, name: ev.itemName, rarity: ev.itemRarity || 'common' };
+    const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
+    const spriteUrl = getItemSpriteDataUrl(def.key);
+    const mut = ev.mutation || {};
+
+    if (rouletteSubtitleEl) {
+      rouletteSubtitleEl.textContent = `${ev.casterName || '隊友'} 啟動命運大輪盤！隨機鎖定棋盤上的【${def.name}】…`;
+    }
+    if (rouletteItemFrameSlotEl) {
+      rouletteItemFrameSlotEl.innerHTML = buildRpgIconFrameHtml(def, spriteUrl, 'roulette-frame', null);
+      attachSafeImgFallback(rouletteItemFrameSlotEl.querySelector('.rpg-icon-img'), buildItemSvgDataUrl(def));
+    }
+    if (rouletteItemNameEl) {
+      rouletteItemNameEl.textContent = def.name;
+      rouletteItemNameEl.style.color = rDef.color;
+    }
+    if (rouletteResultBoxEl) {
+      rouletteResultBoxEl.className = 'roulette-result-box spinning';
+    }
+    if (rouletteMutationRevealEl) {
+      rouletteMutationRevealEl.innerHTML = '<span class="roulette-spinning-text">🌀 命運齒輪高速轉動中…</span>';
+    }
+
+    // 建構 8 格紫色輪盤並執行 5 圈高速減速旋轉，精準對齊頂端指針
+    rouletteWheelDiscEl.innerHTML = buildRouletteWheelSvg(ev.wheelSlices || []);
+    rouletteWheelDiscEl.style.transition = 'none';
+    rouletteWheelDiscEl.style.transform = 'rotate(0deg)';
+    chaosRouletteOverlayEl.classList.remove('hidden');
+    void rouletteWheelDiscEl.offsetWidth;
+
+    const landingIndex = Number(ev.landingIndex) || 0;
+    const targetDeg = 360 * 5 + (360 - (landingIndex * 45 + 22.5));
+    rouletteWheelDiscEl.style.transition = 'transform 1.85s cubic-bezier(0.14, 0.88, 0.22, 1)';
+    rouletteWheelDiscEl.style.transform = `rotate(${targetDeg}deg)`;
+    playSfx('roulette_spin');
+
+    rouletteRevealTimer = setTimeout(() => {
+      const tierMap = {
+        blessed: { label: '✨ 正向神恩', cls: 'blessed' },
+        volatile: { label: '⚡ 雙刃異變', cls: 'volatile' },
+        cursed: { label: '🪨 混沌翻車', cls: 'cursed' }
+      };
+      const tInfo = tierMap[mut.tier] || tierMap.volatile;
+
+      if (rouletteItemFrameSlotEl) {
+        rouletteItemFrameSlotEl.innerHTML = buildRpgIconFrameHtml(def, spriteUrl, 'roulette-frame', mut);
+        attachSafeImgFallback(rouletteItemFrameSlotEl.querySelector('.rpg-icon-img'), buildItemSvgDataUrl(def));
+      }
+      if (rouletteResultBoxEl) {
+        rouletteResultBoxEl.className = `roulette-result-box revealed tier-${tInfo.cls}`;
+      }
+      if (rouletteMutationRevealEl) {
+        rouletteMutationRevealEl.innerHTML = `
+          <div class="roulette-mut-head">
+            <span class="roulette-mut-name" style="color:${mut.color || '#f0abfc'}">${escapeHtml(mut.icon || '🌀')} ${escapeHtml(mut.name || '混沌突變')}</span>
+            <span class="roulette-tier-pill ${tInfo.cls}">${tInfo.label}</span>
+          </div>
+          <div class="roulette-mut-summary">${highlightKeywordsHtml(mut.summary || '')}</div>
+        `;
+      }
+
+      playSfx(mut.tier === 'cursed' ? 'roulette_cursed' : 'roulette_blessed');
+      spawnCoopReactionVfx({
+        itemId: ev.itemId,
+        theme: 'arcane_overload',
+        title: `🌀 ${def.name} → ${mut.name}`,
+        amount: 0,
+        heal: 0,
+        shield: 0,
+        stamGain: 0
+      });
+      showToast(`🌀 命運大輪盤：【${def.name}】獲得「${mut.name}」（${mut.summary}）`);
+
+      rouletteAutoCloseTimer = setTimeout(closeChaosRoulette, 3200);
+    }, 1880);
   }
 
   const prevStatusCounts = new WeakMap();
@@ -811,14 +1002,59 @@
     `;
   }
 
+  let lastChaosDustCount = -1;
+  function renderChaosDustHud(dust, maxDust, rouletteCost) {
+    const safeDust = Math.max(0, Number(dust) || 0);
+    const safeMax = Math.max(1, Number(maxDust) || 10);
+    const safeCost = Math.max(1, Number(rouletteCost) || 2);
+
+    if (chaosDustCountEl) chaosDustCountEl.textContent = `${safeDust} / ${safeMax}`;
+    if (chaosDustPipsEl && (chaosDustPipsEl.children.length !== safeMax || lastChaosDustCount !== safeDust)) {
+      const gained = lastChaosDustCount >= 0 && safeDust > lastChaosDustCount;
+      let html = '';
+      for (let i = 0; i < safeMax; i++) {
+        const filled = i < safeDust;
+        const justGained = gained && i >= lastChaosDustCount && i < safeDust;
+        html += `<span class="dust-pip ${filled ? 'filled' : ''} ${justGained ? 'just-gained' : ''}"></span>`;
+      }
+      chaosDustPipsEl.innerHTML = html;
+      lastChaosDustCount = safeDust;
+    }
+
+    if (btnChaosRoulette) {
+      const hasBoardItem = Boolean(gameState && Array.isArray(gameState.boardItems) && gameState.boardItems.length > 0);
+      const canUse = Boolean(gameState && gameState.status === 'playing' && safeDust >= safeCost && hasBoardItem);
+      btnChaosRoulette.disabled = !canUse;
+      btnChaosRoulette.textContent = `🌀 命運大輪盤 (${safeCost}星塵)`;
+      btnChaosRoulette.title = !hasBoardItem
+        ? '請先在棋盤上擺放至少 1 件道具再啟動命運大輪盤'
+        : safeDust < safeCost
+          ? `混沌星塵不足（需 ${safeCost} 顆；擊破 Boss 階段護盾或觸發 [團隊連攜] +1）`
+          : `消耗 ${safeCost} 顆團隊混沌星塵，對棋盤上 1 件隨機道具觸發混沌突變（保留原圖，隨機骰詞條）`;
+    }
+  }
+
   function updateHUD() {
     const { boss, team, metrics, tacticCooldowns } = gameState;
     const bossHpPct = boss.maxHp > 0 ? (boss.hp / boss.maxHp) * 100 : 0;
+    const hasPhaseShield = (boss.phaseShield || 0) > 0;
     document.getElementById('boss-stage-tag').textContent = `第${boss.stage}關`;
     document.getElementById('boss-name').textContent = boss.name;
-    document.getElementById('boss-phase').textContent = boss.stunTimer > 0 ? `💫 暈眩 ${boss.stunTimer}s` : `階段 ${boss.phase}`;
+    document.getElementById('boss-phase').textContent = boss.stunTimer > 0
+      ? `💫 暈眩 ${boss.stunTimer}s`
+      : hasPhaseShield
+        ? `🛡️ 階段護盾 ${boss.phaseShield}`
+        : `階段 ${boss.phase}`;
     document.getElementById('boss-hp-fill').style.width = `${bossHpPct}%`;
-    document.getElementById('boss-hp-text').textContent = `${boss.hp} / ${boss.maxHp} (${Math.ceil(bossHpPct)}%)`;
+    if (bossPhaseShieldFillEl) {
+      const shPct = hasPhaseShield && boss.phaseShieldMax > 0
+        ? Math.min(100, (boss.phaseShield / boss.phaseShieldMax) * 100)
+        : 0;
+      bossPhaseShieldFillEl.style.width = `${shPct}%`;
+    }
+    document.getElementById('boss-hp-text').textContent = hasPhaseShield
+      ? `🛡️ 階段護盾 ${boss.phaseShield} ｜ HP ${boss.hp} / ${boss.maxHp}`
+      : `${boss.hp} / ${boss.maxHp} (${Math.ceil(bossHpPct)}%)`;
     document.getElementById('boss-atk-dmg').textContent = boss.attackDamage;
     document.getElementById('boss-atk-fill').style.width = `${Math.min(100, (boss.attackTimer / boss.attackInterval) * 100)}%`;
     document.getElementById('boss-cleanse-timer').textContent = `✨淨化: ${boss.cleanseIn}s`;
@@ -826,6 +1062,7 @@
     renderStatusBadges(bossDebuffsRowEl, gameState.bossDebuffs, 'Boss 無負面狀態');
     renderStatusBadges(teamBuffsRowEl, gameState.teamBuffs, '全隊無增益狀態');
     renderShopRarityOdds(gameState.shopOdds || getShopRarityOdds(bossHpPct));
+    renderChaosDustHud(gameState.chaosDust, gameState.chaosDustMax, gameState.rouletteCost);
 
     const chargeBox = document.getElementById('boss-charge-box');
     const isCharging = Boolean(boss.charging);
@@ -835,7 +1072,7 @@
 
     if (isCharging) {
       chargeBox.classList.remove('hidden');
-      document.getElementById('boss-charge-label').textContent = `⚠️ 終極大招蓄力中！剩 ${boss.charging.remaining}s（快打斷！）`;
+      document.getElementById('boss-charge-label').textContent = `⚠️ 終極大招蓄力中！剩 ${boss.charging.remaining}s（打斷 +1 星塵！）`;
       document.getElementById('boss-charge-progress').textContent = `打斷進度 ${boss.charging.damageTaken} / ${boss.charging.damageNeeded}`;
       document.getElementById('boss-charge-fill').style.width = `${Math.min(100, (boss.charging.damageTaken / boss.charging.damageNeeded) * 100)}%`;
     } else {
@@ -849,9 +1086,11 @@
       btnNextStage.classList.add('hidden');
     }
 
+    const myGold = meState && typeof meState.gold === 'number' ? meState.gold : 0;
     document.getElementById('hud-room-code').textContent = gameState.code;
     document.getElementById('hud-time').textContent = `${gameState.elapsedTime.toFixed(1)}s`;
-    document.getElementById('hud-gold').textContent = gameState.gold;
+    document.getElementById('hud-gold').textContent = myGold;
+    if (btnRefresh) btnRefresh.disabled = myGold < 2 || gameState.status !== 'playing';
 
     if (gameState.paused) {
       btnPause.textContent = '▶️ 繼續';
@@ -922,7 +1161,8 @@
     document.getElementById('hud-players').innerHTML = gameState.players
       .map((p) => {
         const c = CLASSES[p.classId];
-        return `<span class="player-chip ${p.id === myPlayerId ? 'me' : ''}">${c.icon} ${escapeHtml(p.name)}</span>`;
+        const gText = typeof p.gold === 'number' ? ` · ${p.gold}💰` : '';
+        return `<span class="player-chip ${p.id === myPlayerId ? 'me' : ''}">${c.icon} ${escapeHtml(p.name)}${gText}</span>`;
       })
       .join('');
   }
@@ -964,7 +1204,12 @@
 
   let lastShopSig = '';
   function renderShopAndStash() {
-    const sig = JSON.stringify({ shop: meState.shop, stash: meState.stash });
+    const myGold = meState && typeof meState.gold === 'number' ? meState.gold : 0;
+    const affordMask = (meState.shop || []).map((sl) => {
+      const d = ITEM_DEFS[sl.key];
+      return d && myGold >= d.cost ? '1' : '0';
+    }).join('');
+    const sig = JSON.stringify({ shop: meState.shop, stash: meState.stash, affordMask });
     if (sig === lastShopSig) return;
     lastShopSig = sig;
 
@@ -974,8 +1219,9 @@
       if (!def) return;
       const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
       const spriteUrl = getItemSpriteDataUrl(slot.key);
+      const canAfford = myGold >= def.cost;
       const card = document.createElement('div');
-      card.className = `item-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''} ${slot.bought ? 'bought' : ''}`;
+      card.className = `item-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''} ${slot.bought ? 'bought' : ''} ${!canAfford ? 'cant-afford' : ''}`;
       card.dataset.rarity = def.rarity;
       card.dataset.itemKey = def.key;
       if (def.coopSynergy) card.dataset.coop = 'true';
@@ -985,7 +1231,7 @@
           <span class="item-price">${def.cost}💰</span>
         </div>
         <div class="item-card-visual">
-          <img class="item-sprite-img" src="${spriteUrl}" alt="${def.name}" referrerpolicy="no-referrer" />
+          ${buildRpgIconFrameHtml(def, spriteUrl, 'slot-frame', null)}
           ${buildMiniShapeHtml(def)}
         </div>
         <div class="item-card-meta">
@@ -996,7 +1242,7 @@
           <span>${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}${def.staminaCost > 0 ? `｜體${def.staminaCost}` : ''}</span>
         </div>
       `;
-      attachSafeImgFallback(card.querySelector('.item-sprite-img'), buildItemSvgDataUrl(def));
+      attachSafeImgFallback(card.querySelector('.rpg-icon-img'), buildItemSvgDataUrl(def));
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || slot.bought) return;
         e.preventDefault();
@@ -1018,7 +1264,7 @@
       const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
       const spriteUrl = getItemSpriteDataUrl(st.key);
       const card = document.createElement('div');
-      card.className = `item-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''}`;
+      card.className = `item-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''} ${st.mutation ? 'is-mutated' : ''}`;
       card.dataset.rarity = def.rarity;
       card.dataset.itemKey = def.key;
       if (def.coopSynergy) card.dataset.coop = 'true';
@@ -1028,18 +1274,18 @@
           <span class="muted">賣${Math.floor(def.cost / 2)}💰</span>
         </div>
         <div class="item-card-visual">
-          <img class="item-sprite-img" src="${spriteUrl}" alt="${def.name}" referrerpolicy="no-referrer" />
+          ${buildRpgIconFrameHtml(def, spriteUrl, 'slot-frame', st.mutation || null)}
           ${buildMiniShapeHtml(def)}
         </div>
         <div class="item-card-meta">
           <span>
             <span class="item-rarity-label rarity-${def.rarity}">${rDef.name}</span>
-            ${def.coopSynergy ? '<span class="coop-card-tag">[團隊連攜]</span>' : `<span class="item-origin-tag">${def.typeName}</span>`}
+            ${st.mutation ? `<span class="coop-card-tag">${escapeHtml(st.mutation.icon || '🌀')}${escapeHtml(st.mutation.name)}</span>` : def.coopSynergy ? '<span class="coop-card-tag">[團隊連攜]</span>' : `<span class="item-origin-tag">${def.typeName}</span>`}
           </span>
           <span>${def.staminaCost > 0 ? `體 ${def.staminaCost}` : def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}</span>
         </div>
       `;
-      attachSafeImgFallback(card.querySelector('.item-sprite-img'), buildItemSvgDataUrl(def));
+      attachSafeImgFallback(card.querySelector('.rpg-icon-img'), buildItemSvgDataUrl(def));
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -1051,16 +1297,18 @@
         e.preventDefault();
         if (!drag) sendMsg({ type: 'sell_stash', stashId: st.id });
       });
-      card.addEventListener('mouseenter', (e) => showDefTooltip(def, e.clientX, e.clientY));
+      card.addEventListener('mouseenter', (e) => showDefTooltip(def, e.clientX, e.clientY, null, st));
       card.addEventListener('mousemove', (e) => moveTooltip(e.clientX, e.clientY));
       card.addEventListener('mouseleave', hideTooltip);
       stashListEl.appendChild(card);
     });
   }
 
-  function showDefTooltip(def, cx, cy, boardItem = null) {
+  function showDefTooltip(def, cx, cy, boardItem = null, stashItem = null) {
     if (!def) return;
     const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
+    const spriteUrl = getItemSpriteDataUrl(def.key);
+    const activeMutation = (boardItem && boardItem.mutation) || (stashItem && stashItem.mutation) || null;
     let extra = '';
     if (boardItem) {
       const adj = boardItem.adjSummary || {};
@@ -1079,27 +1327,38 @@
       </div>`;
     }
 
+    const mutationBoxHtml = activeMutation
+      ? `<div class="tooltip-mutation-box tier-${activeMutation.tier || 'volatile'}"><strong>🌀 [混沌突變] ${escapeHtml(activeMutation.icon || '')} ${escapeHtml(activeMutation.name)}：</strong>${highlightKeywordsHtml(activeMutation.summary)}</div>`
+      : '';
+
     const coopBoxHtml = def.coopSynergy
       ? `<div class="tooltip-coop-box"><strong>✨ [團隊連攜] ${escapeHtml(def.coopSynergy.label)}：</strong>${highlightKeywordsHtml(def.coopSynergy.summary)}</div>`
       : '';
 
-    tooltipEl.classList.toggle('coop-tooltip', Boolean(def.coopSynergy));
+    tooltipEl.classList.toggle('coop-tooltip', Boolean(def.coopSynergy || activeMutation));
     tooltipEl.innerHTML = `
-      <div class="tooltip-head">
-        <span class="tooltip-title" style="color:${rDef.color}">${def.typeIcon || ''} [${rDef.name}] ${escapeHtml(def.name)}</span>
-        ${def.coopSynergy ? '<span class="tooltip-coop-badge">[團隊連攜]</span>' : ''}
-      </div>
-      <div class="tooltip-submeta">
-        <span>${escapeHtml(def.clsName || '')}</span>
-        <span>類型：${escapeHtml(def.typeName || def.type)}</span>
-        <span>${def.cost}💰</span>
-        <span>${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動光環'}</span>
-        ${def.staminaCost > 0 ? `<span style="color:#fde047;">耗體 ${def.staminaCost}</span>` : ''}
+      <div class="tooltip-head-wrap">
+        ${buildRpgIconFrameHtml(def, spriteUrl, 'tooltip-frame', activeMutation)}
+        <div class="tooltip-head-info">
+          <div class="tooltip-head">
+            <span class="tooltip-title" style="color:${rDef.color}">${def.typeIcon || ''} [${rDef.name}] ${escapeHtml(def.name)}</span>
+            ${def.coopSynergy ? '<span class="tooltip-coop-badge">[團隊連攜]</span>' : ''}
+          </div>
+          <div class="tooltip-submeta">
+            <span>${escapeHtml(def.clsName || '')}</span>
+            <span>類型：${escapeHtml(def.typeName || def.type)}</span>
+            <span>${def.cost}💰</span>
+            <span>${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動光環'}</span>
+            ${def.staminaCost > 0 ? `<span style="color:#fde047;">耗體 ${def.staminaCost}</span>` : ''}
+          </div>
+        </div>
       </div>
       <div class="tooltip-desc">${highlightKeywordsHtml(def.desc)}</div>
+      ${mutationBoxHtml}
       ${coopBoxHtml}
       ${extra}
     `;
+    attachSafeImgFallback(tooltipEl.querySelector('.rpg-icon-img'), buildItemSvgDataUrl(def));
     tooltipEl.classList.remove('hidden');
     moveTooltip(cx, cy);
   }
@@ -1287,7 +1546,7 @@
 
       card.innerHTML = `
         <div class="comp-card-left">
-          <img class="comp-card-img" src="${spriteUrl}" alt="${escapeHtml(def.name)}" loading="lazy" referrerpolicy="no-referrer" />
+          ${buildRpgIconFrameHtml(def, spriteUrl, 'comp-frame', null)}
           ${buildMiniShapeHtml(def)}
         </div>
         <div class="comp-card-body">
@@ -1303,7 +1562,7 @@
           ${coopHtml}
         </div>
       `;
-      attachSafeImgFallback(card.querySelector('.comp-card-img'), buildItemSvgDataUrl(def));
+      attachSafeImgFallback(card.querySelector('.rpg-icon-img'), buildItemSvgDataUrl(def));
       frag.appendChild(card);
     }
     compendiumGridEl.appendChild(frag);
@@ -1595,6 +1854,11 @@
   selectGuide('miku');
 
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && chaosRouletteOverlayEl && !chaosRouletteOverlayEl.classList.contains('hidden')) {
+      e.preventDefault();
+      closeChaosRoulette();
+      return;
+    }
     if (e.key === 'Escape' && compendiumState.open) {
       e.preventDefault();
       closeCompendium();
@@ -1637,6 +1901,19 @@
   btnRefresh.addEventListener('click', () => sendMsg({ type: 'refresh_shop' }));
   btnRestart.addEventListener('click', () => sendMsg({ type: 'restart' }));
   btnBackLobby.addEventListener('click', () => sendMsg({ type: 'back_to_lobby' }));
+
+  if (btnChaosRoulette) {
+    btnChaosRoulette.addEventListener('click', () => {
+      ensureAudioCtx();
+      sendMsg({ type: 'chaos_roulette' });
+    });
+  }
+  if (btnCloseRoulette) btnCloseRoulette.addEventListener('click', closeChaosRoulette);
+  if (chaosRouletteOverlayEl) {
+    chaosRouletteOverlayEl.addEventListener('click', (e) => {
+      if (e.target === chaosRouletteOverlayEl) closeChaosRoulette();
+    });
+  }
 
   btnTacOverdrive.addEventListener('click', () => sendMsg({ type: 'use_tactic', tactic: 'overdrive' }));
   btnTacFortify.addEventListener('click', () => sendMsg({ type: 'use_tactic', tactic: 'fortify' }));
@@ -2025,11 +2302,21 @@
         ? '#fef08a'
         : item.outOfStamina
           ? '#ef4444'
-          : def.rarity === 'legendary' || def.rarity === 'epic'
-            ? rDef.color
-            : 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = anim > 0 || item.outOfStamina ? 2.5 : def.rarity === 'legendary' ? 2.2 : 1.5;
-      ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
+          : item.mutation
+            ? '#e879f9'
+            : def.rarity === 'legendary' || def.rarity === 'epic'
+              ? rDef.color
+              : 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = anim > 0 || item.outOfStamina || item.mutation ? 2.5 : def.rarity === 'legendary' ? 2.2 : 1.5;
+      if (item.mutation) {
+        ctx.save();
+        ctx.shadowColor = '#c026d3';
+        ctx.shadowBlur = 7 + Math.sin(now * 0.008) * 3;
+        ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
+        ctx.restore();
+      } else {
+        ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
+      }
     }
 
     const spriteScale = cells.length >= 4 ? 1.18 : 0.96;
@@ -2048,7 +2335,22 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillText(def.name, center.x, center.y + 15);
 
-    if (def.coopSynergy) {
+    if (item.mutation) {
+      const mutLabel = `🌀${item.mutation.name}`;
+      ctx.font = 'bold 9px Microsoft JhengHei, sans-serif';
+      const tw = ctx.measureText(mutLabel).width + 8;
+      const pillX = center.x - tw / 2;
+      const pillY = center.y - 22;
+      ctx.fillStyle = item.mutation.tier === 'cursed' ? 'rgba(30, 41, 59, 0.9)' : 'rgba(46, 16, 101, 0.9)';
+      ctx.strokeStyle = item.mutation.tier === 'cursed' ? '#94a3b8' : '#e879f9';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, tw, 13, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = item.mutation.tier === 'cursed' ? '#e2e8f0' : '#f5d0fe';
+      ctx.fillText(mutLabel, center.x, pillY + 6.8);
+    } else if (def.coopSynergy) {
       ctx.font = 'bold 10px sans-serif';
       ctx.fillStyle = '#f0abfc';
       ctx.fillText('✦連攜', center.x, center.y - 16);
@@ -2060,7 +2362,7 @@
       ctx.fillText('💦喘氣中', center.x + 1, center.y - 15);
       ctx.fillStyle = '#fca5a5';
       ctx.fillText('💦喘氣中', center.x, center.y - 16);
-    } else if (item.removeLockRemaining > 0 && !def.coopSynergy) {
+    } else if (item.removeLockRemaining > 0 && !def.coopSynergy && !item.mutation) {
       ctx.font = 'bold 9px sans-serif';
       ctx.fillStyle = '#fde047';
       ctx.fillText(`🔒${item.removeLockRemaining.toFixed(1)}s`, center.x, center.y - 16);

@@ -688,6 +688,222 @@
     };
   }
 
+  // ==================== 玩家獨立金幣經濟（依 Boss 血量與團隊人數／DPS 平衡） ====================
+  const PERSONAL_GOLD_CONFIG = {
+    baseStartGold: 28,
+    startGoldPerStage: 2,          // 第1關 30g、第2關 32g、第3關 34g、第4關 36g（每人獨立）
+    basePassivePerSec: 1.2,        // 每位玩家基礎低保每秒 +1.2g（防坦克/奶媽沒錢）
+    milestoneStepPct: 10,          // Boss 每掉 10% 血量全體各自發放賞金
+    chargeInterruptBonus: 6,       // 打斷 Boss 蓄力每位玩家 +6g
+    stageClearBase: 18,            // 過關每人基礎賞金
+    stageClearPerStage: 6          // 過關賞金隨關卡遞增（24/30/36/42）
+  };
+
+  function getPersonalStartGold(stageNum = 1) {
+    const st = Math.max(1, Math.min(4, Math.floor(Number(stageNum) || 1)));
+    return PERSONAL_GOLD_CONFIG.baseStartGold + st * PERSONAL_GOLD_CONFIG.startGoldPerStage;
+  }
+
+  /**
+   * 依據 Boss 最大血量與房內人數計算「每 1 個人金幣所需傷害量」，
+   * 讓 1~8 人與 1~4 關（6500 ~ 95000 HP）每名玩家打完一場都能穩定獲得約 130~210 獨立金幣
+   */
+  function computeDamagePerPersonalGold(bossMaxHp, playerCount = 1) {
+    const hp = Math.max(1000, Number(bossMaxHp) || 6500);
+    const players = Math.max(1, Math.min(8, Number(playerCount) || 1));
+    // 目標：Boss 整條血量透過 DPS 傷害約轉換為每位玩家 ~95 金幣（其餘靠 10% 里程碑 + 被動低保）
+    return Math.max(28, Math.round((hp / 95) * Math.pow(players, 0.25)));
+  }
+
+  function getBossMilestonePersonalGold(stageNum = 1) {
+    const st = Math.max(1, Math.min(4, Math.floor(Number(stageNum) || 1)));
+    return 5 + st * 2; // 第1關 7g / 10%、第2關 9g、第3關 11g、第4關 13g（每人獨立）
+  }
+
+  function getStageClearPersonalGold(stageNum = 1) {
+    const st = Math.max(1, Math.min(4, Math.floor(Number(stageNum) || 1)));
+    return PERSONAL_GOLD_CONFIG.stageClearBase + st * PERSONAL_GOLD_CONFIG.stageClearPerStage;
+  }
+
+  // ==================== 團隊共用資源【混沌星塵 (Chaos Dust)】與【命運大輪盤】 ====================
+  const CHAOS_DUST_CONFIG = {
+    initial: 3,
+    max: 10,
+    rouletteCost: 2,
+    gainOnPhaseBreak: 1,
+    gainOnCoopReaction: 1,
+    coopGainCooldownSec: 2.5
+  };
+
+  function clampChaosDust(val) {
+    return Math.max(0, Math.min(CHAOS_DUST_CONFIG.max, Math.floor(Number(val) || 0)));
+  }
+
+  // 12 種合乎邏輯、上下限嚴格受控的混沌突變詞條（5 正向 / 4 雙刃劍 / 3 負向翻車）
+  const CHAOS_MUTATIONS = [
+    // 正向增幅 (blessed)
+    {
+      id: 'chaos_sharpen',
+      name: '混沌銳化',
+      icon: '🔥',
+      tier: 'blessed',
+      color: '#f59e0b',
+      powerMult: 1.22,
+      hasteBonus: 0,
+      staminaMult: 1.0,
+      summary: '效能（傷/盾/療）+22%'
+    },
+    {
+      id: 'chaos_efficient',
+      name: '節能結晶',
+      icon: '💎',
+      tier: 'blessed',
+      color: '#38bdf8',
+      requiresStamina: true,
+      powerMult: 1.0,
+      hasteBonus: 0.08,
+      staminaMult: 0.72,
+      summary: '體力消耗 -28%，冷卻 +8%'
+    },
+    {
+      id: 'chaos_star_resonance',
+      name: '星辰共鳴',
+      icon: '✨',
+      tier: 'blessed',
+      color: '#c084fc',
+      powerMult: 1.08,
+      hasteBonus: 0.08,
+      staminaMult: 1.0,
+      extraBuff: { id: 'haste', stacks: 1 },
+      summary: '效能 +8%、冷卻 +8%，觸發附帶 +1【迅捷】'
+    },
+    {
+      id: 'chaos_crimson_edge',
+      name: '猩紅異變',
+      icon: '🩸',
+      tier: 'blessed',
+      color: '#fb7185',
+      powerMult: 1.12,
+      hasteBonus: 0,
+      staminaMult: 1.0,
+      extraDebuff: { id: 'bleed', stacks: 2 },
+      summary: '效能 +12%，觸發額外施加 2 層【流血】'
+    },
+    {
+      id: 'chaos_void_mending',
+      name: '虛空生機',
+      icon: '🌿',
+      tier: 'blessed',
+      color: '#4ade80',
+      powerMult: 1.06,
+      hasteBonus: 0.06,
+      staminaMult: 1.0,
+      extraHeal: 6,
+      summary: '效能 +6%、冷卻 +6%，觸發額外治療 6 HP'
+    },
+
+    // 高風險雙刃劍 (volatile)
+    {
+      id: 'chaos_overclock',
+      name: '過載加速',
+      icon: '⚡',
+      tier: 'volatile',
+      color: '#e879f9',
+      powerMult: 1.0,
+      hasteBonus: 0.22,
+      staminaMult: 1.18,
+      summary: '冷卻速度 +22%，但體力消耗 +18%'
+    },
+    {
+      id: 'chaos_heavy_glass',
+      name: '狂暴重鑄',
+      icon: '🌀',
+      tier: 'volatile',
+      color: '#a855f7',
+      powerMult: 1.32,
+      hasteBonus: -0.16,
+      staminaMult: 1.05,
+      summary: '單次效能 +32%，但冷卻變慢 -16%'
+    },
+    {
+      id: 'chaos_rapid_light',
+      name: '急速輕量化',
+      icon: '⚙️',
+      tier: 'volatile',
+      color: '#2dd4bf',
+      powerMult: 0.84,
+      hasteBonus: 0.26,
+      staminaMult: 0.88,
+      summary: '冷卻 +26%、減耗 12%，但單次效能 -16%'
+    },
+    {
+      id: 'chaos_gambler_skew',
+      name: '命運偏斜',
+      icon: '🎲',
+      tier: 'volatile',
+      color: '#f43f5e',
+      powerMult: 1.26,
+      hasteBonus: 0,
+      staminaMult: 1.25,
+      extraDebuff: { id: 'vulnerable', stacks: 1 },
+      summary: '效能 +26% 並附帶 +1【破甲】，但耗體 +25%'
+    },
+
+    // 負向衰變／翻車 (cursed)
+    {
+      id: 'chaos_dull',
+      name: '混沌鈍化',
+      icon: '🪨',
+      tier: 'cursed',
+      color: '#94a3b8',
+      powerMult: 0.82,
+      hasteBonus: 0,
+      staminaMult: 1.0,
+      summary: '突變翻車！效能下降 -18%（可再骰重洗）'
+    },
+    {
+      id: 'chaos_sluggish',
+      name: '時空滯緩',
+      icon: '🐌',
+      tier: 'cursed',
+      color: '#64748b',
+      powerMult: 1.0,
+      hasteBonus: -0.20,
+      staminaMult: 1.0,
+      summary: '突變翻車！冷卻速度減慢 -20%'
+    },
+    {
+      id: 'chaos_leak',
+      name: '魔力滲漏',
+      icon: '💧',
+      tier: 'cursed',
+      color: '#60a5fa',
+      powerMult: 0.90,
+      hasteBonus: -0.08,
+      staminaMult: 1.24,
+      summary: '突變翻車！效能 -10%、冷卻 -8%、耗體 +24%'
+    }
+  ];
+
+  function rollChaosMutation(itemDef, rng = Math.random, prevMutationId = null) {
+    const hasStamina = Boolean(itemDef && itemDef.staminaCost > 0);
+    const hasCooldown = Boolean(itemDef && itemDef.cooldown > 0);
+    let pool = CHAOS_MUTATIONS.filter((m) => {
+      if (m.requiresStamina && !hasStamina) return false;
+      if (!hasCooldown && m.powerMult === 1.0 && m.hasteBonus !== 0 && !m.extraBuff && !m.extraDebuff) return false;
+      if (prevMutationId && m.id === prevMutationId) return false;
+      return true;
+    });
+    if (pool.length === 0) pool = CHAOS_MUTATIONS;
+    const picked = pool[Math.floor(rng() * pool.length)] || CHAOS_MUTATIONS[0];
+    return {
+      ...picked,
+      powerMult: Math.max(0.80, Math.min(1.35, picked.powerMult)),
+      hasteBonus: Math.max(-0.22, Math.min(0.28, picked.hasteBonus)),
+      staminaMult: Math.max(0.70, Math.min(1.30, picked.staminaMult))
+    };
+  }
+
   return {
     RARITY_ORDER,
     RARITY_DEFS,
@@ -697,6 +913,9 @@
     STAMINA_CONFIG,
     KEYWORD_STYLES,
     ANIME_TRIO_GUIDES,
+    PERSONAL_GOLD_CONFIG,
+    CHAOS_DUST_CONFIG,
+    CHAOS_MUTATIONS,
     classifyItemRarity,
     getShopRarityOdds,
     pickRarityByOdds,
@@ -710,6 +929,12 @@
     computeLowHpVignetteParams,
     summarizeItemPool,
     filterCompendiumItems,
-    pickCompanionTip
+    pickCompanionTip,
+    getPersonalStartGold,
+    computeDamagePerPersonalGold,
+    getBossMilestonePersonalGold,
+    getStageClearPersonalGold,
+    clampChaosDust,
+    rollChaosMutation
   };
 });

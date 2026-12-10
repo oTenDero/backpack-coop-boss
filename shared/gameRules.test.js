@@ -250,5 +250,63 @@ test('Anime Trio Guides (Miku, Yumeko, Remilia) map to valid signature items and
   assert.equal(pickCompanionTip('remilia', { screen: 'lobby' }).mood, 'happy');
 });
 
+test('react-icons/gi maps all 315 items to real installed Game Icons with GiCube fallback', () => {
+  const gi = require('react-icons/gi');
+  const { FALLBACK_GI_ICON, REGISTERED_GI_ICONS, resolveGiIconName } = require('./giIconMapper');
+
+  assert.equal(FALLBACK_GI_ICON, 'GiCube');
+  assert.equal(typeof gi[FALLBACK_GI_ICON], 'function', 'GiCube must exist in react-icons/gi');
+
+  for (const name of REGISTERED_GI_ICONS) {
+    assert.equal(typeof gi[name], 'function', `Registered icon ${name} must exist in react-icons/gi`);
+  }
+
+  const usedIcons = new Set();
+  for (const item of Object.values(ITEM_DEFS)) {
+    const iconName = resolveGiIconName(item, gi);
+    assert.equal(typeof gi[iconName], 'function', `Item ${item.key} (${item.name}) resolved to missing icon ${iconName}`);
+    usedIcons.add(iconName);
+  }
+  assert.ok(usedIcons.size >= 35, `Expected wide icon variety across 315 items, got ${usedIcons.size}`);
+
+  // Missing/unknown icon map must gracefully fall back to GiCube
+  assert.equal(resolveGiIconName({ key: 'broken', name: '未知測試物' }, { GiCube: true }), 'GiCube');
+  assert.equal(resolveGiIconName(null, gi), 'GiCube');
+});
+
+test('Personal gold economy scales fairly across stages and player counts; Chaos Dust & Mutations stay bounded', () => {
+  const {
+    CHAOS_DUST_CONFIG,
+    getPersonalStartGold,
+    computeDamagePerPersonalGold,
+    getBossMilestonePersonalGold,
+    clampChaosDust,
+    rollChaosMutation
+  } = require('./gameRules');
+
+  assert.equal(getPersonalStartGold(1), 30);
+  assert.ok(getPersonalStartGold(4) > getPersonalStartGold(1));
+  assert.ok(computeDamagePerPersonalGold(95000, 1) > computeDamagePerPersonalGold(6500, 1));
+  assert.ok(getBossMilestonePersonalGold(4) > getBossMilestonePersonalGold(1));
+
+  assert.equal(CHAOS_DUST_CONFIG.initial, 3);
+  assert.equal(CHAOS_DUST_CONFIG.max, 10);
+  assert.equal(CHAOS_DUST_CONFIG.rouletteCost, 2);
+  assert.equal(clampChaosDust(15), 10);
+  assert.equal(clampChaosDust(-3), 0);
+
+  const sampleWeapon = ITEM_DEFS.sh_c01;
+  const seenTiers = new Set();
+  for (let i = 0; i < 120; i++) {
+    const m = rollChaosMutation(sampleWeapon, () => (i * 0.0793) % 1);
+    assert.ok(m.powerMult >= 0.80 && m.powerMult <= 1.35, `powerMult out of bounds: ${m.powerMult}`);
+    assert.ok(m.hasteBonus >= -0.22 && m.hasteBonus <= 0.28, `hasteBonus out of bounds: ${m.hasteBonus}`);
+    assert.ok(m.staminaMult >= 0.70 && m.staminaMult <= 1.30, `staminaMult out of bounds: ${m.staminaMult}`);
+    seenTiers.add(m.tier);
+  }
+  assert.ok(seenTiers.has('blessed') && seenTiers.has('volatile') && seenTiers.has('cursed'), 'Chaos Roulette should include blessed, volatile, and cursed outcomes');
+});
+
+
 
 

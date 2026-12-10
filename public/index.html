@@ -135,6 +135,7 @@
               </div>
               <div class="bar-wrap hp-bar-wrap">
                 <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
+                <div id="boss-phase-shield-fill" class="bar-fill boss-phase-shield-fill" style="width:0%"></div>
                 <span id="boss-hp-text" class="bar-text">6500 / 6500</span>
               </div>
               <div class="boss-atk-row">
@@ -156,13 +157,26 @@
           </div>
         </div>
 
-        <!-- 房間與進度控制 -->
+        <!-- 中央房間、個人金幣與團隊混沌星塵共享條 -->
         <div class="hud-box room-box">
           <div class="room-meta">
             <span>房間: <strong id="hud-room-code">-</strong></span>
             <span>時間: <strong id="hud-time">0.0s</strong></span>
-            <span class="gold-display">💰 <strong id="hud-gold">36</strong></span>
+            <span class="gold-display" title="每位玩家獨立個人金幣，買牌、刷新與賣出皆互不干涉">個人💰 <strong id="hud-gold">30</strong></span>
           </div>
+
+          <!-- 團隊共用資源【混沌星塵】共享條（初始 3 / 上限 10） -->
+          <div id="chaos-dust-panel" class="chaos-dust-panel" title="擊破 Boss 階段護盾／蓄力護盾、或觸發 [團隊連攜] 時全隊 +1 星塵">
+            <div class="chaos-dust-top">
+              <span class="chaos-dust-title">✨ 團隊混沌星塵</span>
+              <strong id="chaos-dust-count" class="chaos-dust-count">3 / 10</strong>
+              <button id="btn-chaos-roulette" type="button" class="btn-chaos-roulette" title="消耗 2 顆團隊混沌星塵，對棋盤上 1 件隨機道具觸發混沌突變（保留原圖，隨機重骰詞條）">
+                🌀 命運大輪盤 (2星塵)
+              </button>
+            </div>
+            <div id="chaos-dust-pips" class="chaos-dust-pips" aria-label="團隊混沌星塵計量條"></div>
+          </div>
+
           <div class="players-row" id="hud-players"></div>
           <div class="room-actions">
             <button id="btn-next-stage" class="btn-next-stage hidden">🔥 挑戰下一關</button>
@@ -390,11 +404,49 @@
     </div>
   </div>
 
+  <!-- 命運大輪盤（消耗 2 星塵觸發紫色輪盤轉動與混沌突變演出） -->
+  <div id="chaos-roulette-overlay" class="chaos-roulette-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="roulette-title">
+    <div class="chaos-roulette-card">
+      <div class="roulette-header">
+        <div class="roulette-title-wrap">
+          <span class="roulette-pill">✨ 消耗 2 混沌星塵</span>
+          <h3 id="roulette-title">🌀 命運大輪盤・混沌突變</h3>
+        </div>
+        <button id="btn-close-roulette" type="button" class="roulette-close-btn" aria-label="關閉輪盤">✕</button>
+      </div>
+      <div id="roulette-subtitle" class="roulette-subtitle">正在為隨機道具引導混沌命運……</div>
+
+      <div class="roulette-body">
+        <div class="roulette-wheel-stage">
+          <div class="roulette-outer-glow"></div>
+          <div class="roulette-pointer" aria-hidden="true">▼</div>
+          <div id="roulette-wheel-disc" class="roulette-wheel-disc"></div>
+          <div class="roulette-center-hub">✦</div>
+        </div>
+
+        <div id="roulette-result-box" class="roulette-result-box spinning">
+          <div class="roulette-target-row">
+            <div id="roulette-item-frame-slot"></div>
+            <div class="roulette-target-meta">
+              <div id="roulette-item-name" class="roulette-item-name">鎖定目標中…</div>
+              <div class="roulette-preserve-note">保留原道具外觀・詞條隨機突變</div>
+            </div>
+          </div>
+          <div id="roulette-mutation-reveal" class="roulette-mutation-reveal">
+            <span class="roulette-spinning-text">🌀 命運齒輪高速轉動中…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="tooltip" class="tooltip hidden"></div>
   <div id="banner" class="banner hidden"></div>
 
   <script src="/shared/gameRules.js"></script>
   <script src="/shared/audioLimiter.js"></script>
+  <script src="/shared/giIconMapper.js"></script>
+  <script src="/shared/giIconBundle.js"></script>
   <script src="/shared/items/berserkerItems.js"></script>
   <script src="/shared/items/paladinItems.js"></script>
   <script src="/shared/items/rangerItems.js"></script>
