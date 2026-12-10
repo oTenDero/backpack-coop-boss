@@ -225,15 +225,16 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 
 /* 主戰鬥版面 */
 #game-container {
+  position: relative;
   max-width: 1260px;
   margin: 0 auto;
-  padding: 8px 14px 14px;
+  padding: 6px 14px 10px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
-.top-hud { display: grid; grid-template-columns: 1.48fr 0.92fr 1.1fr; gap: 8px; }
+.top-hud { display: grid; grid-template-columns: 1.42fr 0.98fr 1.12fr; gap: 8px; }
 .hud-box { background: #1c2230; border: 1px solid #2f3a50; border-radius: 10px; padding: 7px 11px; }
 .hud-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 700; font-size: 13.5px; margin-bottom: 4px; }
 .stage-tag { background: #ea580c; color: #fff; padding: 1px 6px; border-radius: 4px; font-size: 11px; }
@@ -383,45 +384,72 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   border: 1px solid #be123c;
 }
 
-.room-meta { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
-.gold-display { color: #facc15; font-size: 15px; }
-.players-row { display: flex; flex-wrap: wrap; gap: 4px; min-height: 24px; margin-bottom: 6px; }
-.player-chip { background: #273247; border: 1px solid #3c4d6b; border-radius: 999px; padding: 2px 8px; font-size: 11px; }
-.player-chip.me { border-color: #facc15; color: #fef08a; }
-.room-actions { display: flex; justify-content: flex-end; flex-wrap: nowrap; gap: 4px; }
-.room-actions button { padding: 5px 8px; font-size: 11.5px; white-space: nowrap; }
-
-.metrics-bar {
+.combat-center-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+.combat-center-box .chaos-dust-panel { margin: 0; }
+.tactics-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  background: #181e2b;
-  border: 1px solid #2b364d;
-  border-radius: 10px;
-  padding: 7px 14px;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
-.metrics-group { display: flex; align-items: center; gap: 18px; font-variant-numeric: tabular-nums; }
-.metric-item { display: flex; align-items: baseline; gap: 6px; font-size: 14px; }
-.tactics-group { display: flex; align-items: center; gap: 8px; }
+.tactics-group { display: flex; align-items: center; gap: 4px; flex: 1; }
+.combat-quick-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.combat-quick-actions button { padding: 5px 9px; font-size: 11.5px; white-space: nowrap; }
 
-.btn-tactic { background: #273449; border: 1px solid #475569; color: #f8fafc; padding: 6px 12px; font-size: 12px; }
+.btn-tactic { background: #273449; border: 1px solid #475569; color: #f8fafc; padding: 5px 8px; font-size: 11.5px; white-space: nowrap; flex: 1; text-align: center; }
 .btn-tactic:hover:not(:disabled) { border-color: #facc15; background: #32425c; }
 .btn-tactic:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-tactic.active { border-color: #f97316; background: #7c2d12; color: #ffedd5; }
+
+.players-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.player-chip { background: #273247; border: 1px solid #3c4d6b; border-radius: 999px; padding: 2px 8px; font-size: 11px; }
+.player-chip.me { border-color: #facc15; color: #fef08a; }
+.room-actions { display: flex; justify-content: flex-end; flex-wrap: nowrap; gap: 5px; }
+.room-actions button { padding: 5px 9px; font-size: 11.5px; white-space: nowrap; }
 
 .board-section {
   background: #1c2230;
   border: 1px solid #2f3a50;
   border-radius: 12px;
-  padding: 7px 12px 9px;
+  padding: 6px 12px 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
-.board-header { width: 100%; display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: #cbd5e1; margin-bottom: 5px; }
-.toast-msg { color: #fda4af; font-weight: 700; min-height: 18px; }
+.board-header {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+.board-live-metrics {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.board-title-label { font-weight: 800; color: #f8fafc; font-size: 12.5px; }
+.metric-chip { display: inline-flex; align-items: baseline; gap: 4px; font-size: 12.5px; }
+.board-right-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+.board-ctrl-hint { font-size: 11px; color: #94a3b8; white-space: nowrap; }
+.toast-msg { color: #fda4af; font-weight: 700; min-height: 16px; }
 .canvas-wrapper { position: relative; display: inline-block; max-width: 100%; border-radius: 8px; overflow: hidden; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
 #board-canvas { display: block; max-width: 100%; height: auto; background: #111622; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #board-canvas:active { cursor: grabbing; }
@@ -443,29 +471,75 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   text-align: center;
 }
 
-/* 下方 4 格商店與暫存區 */
-.bottom-panel { display: grid; grid-template-columns: 1.36fr 1fr; gap: 8px; }
-.panel-card { background: #1c2230; border: 1px solid #2f3a50; border-radius: 10px; padding: 8px 11px; }
+/* 下方操作區：個人暫存區（左／上，緊貼棋盤）＋個人商店（右／下，內嵌個人金幣） */
+.bottom-panel { display: grid; grid-template-columns: 1fr 1.38fr; gap: 8px; }
+.panel-card { background: #1c2230; border: 1px solid #2f3a50; border-radius: 10px; padding: 7px 10px; }
 .panel-card.drop-highlight { border-color: #38bdf8; box-shadow: inset 0 0 0 2px rgba(56, 189, 248, 0.35); }
 .panel-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .panel-header h3 { margin: 0; font-size: 13px; color: #e2e8f0; white-space: nowrap; }
+.panel-sub-hint { font-size: 11px; color: #94a3b8; font-weight: 500; margin-left: 4px; }
 
-.shop-panel-header { align-items: center; flex-wrap: wrap; }
-.shop-title-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.shop-panel-header { align-items: center; flex-wrap: wrap; gap: 6px; }
+.shop-title-group { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.shop-gold-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(161, 98, 7, 0.34), rgba(234, 179, 8, 0.16));
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  color: #fde047;
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.18);
+  white-space: nowrap;
+}
+.shop-gold-pill strong {
+  color: #fef08a;
+  font-size: 15px;
+  font-weight: 900;
+}
 .shop-rarity-odds {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: #cbd5e1;
   background: #121723;
   border: 1px solid #2d384f;
   border-radius: 6px;
-  padding: 3px 8px;
+  padding: 2px 7px;
 }
+
+/* 底部低頻系統資訊列（房間、時間、隊友與音效／圖鑑／大廳／重開） */
+.utility-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: #141925;
+  border: 1px solid #263147;
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.utility-meta-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.utility-meta-group strong { color: #e2e8f0; }
+.utility-sep { color: #475569; }
+.utility-players-row { min-height: 0; margin: 0; }
 .odds-prefix { color: #fda4af; margin-right: 2px; }
 .odds-sep { color: #475569; font-weight: 400; }
 .rarity-common { color: #cbd5e1; }
@@ -1255,16 +1329,14 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   box-shadow: 0 0 12px var(--guide-glow);
 }
 
-/* 戰鬥中右側看板夥伴停駐卡（停駐於 .board-section 右側留白區，零遮擋棋盤） */
-.board-section { position: relative; }
+/* 戰鬥中右側看板夥伴停駐卡（桌機停駐於棋盤右側留白區，手機退至操作區下方） */
 .battle-guide-dock {
   --guide-accent: #2dd4bf;
   --guide-glow: rgba(45, 212, 191, 0.32);
   position: absolute;
-  right: 14px;
-  top: calc(50% + 10px);
-  transform: translateY(-50%);
-  width: 240px;
+  right: 26px;
+  top: 235px;
+  width: 230px;
   background: linear-gradient(180deg, rgba(16, 22, 36, 0.95), rgba(11, 16, 27, 0.96));
   border: 1.5px solid var(--guide-accent);
   border-radius: 14px;
@@ -1278,8 +1350,7 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 .battle-guide-dock[data-guide="remilia"] { --guide-accent: #e11d48; --guide-glow: rgba(225, 29, 72, 0.35); }
 .battle-guide-dock.collapsed {
   width: auto;
-  top: 12px;
-  transform: none;
+  top: 196px;
   padding: 6px 8px;
 }
 .battle-guide-dock.collapsed .battle-guide-content { display: none; }
@@ -1957,13 +2028,13 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   }
 }
 
-@media (max-width: 1220px) {
+@media (max-width: 1240px) {
   .battle-guide-dock {
     position: static;
     transform: none;
     width: 100%;
-    max-width: 560px;
-    margin: 10px auto 0;
+    max-width: 100%;
+    margin: 0;
   }
   .battle-guide-content { flex-direction: row; align-items: center; }
   .battle-guide-actions { width: auto; grid-template-columns: 1fr; }
@@ -1975,6 +2046,9 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 @media (max-width: 960px) {
   .stage-select-grid, .class-select-grid { grid-template-columns: repeat(2, 1fr); }
   .top-hud, .bottom-panel { grid-template-columns: 1fr; }
+  .boss-box { order: 1; }
+  .team-box { order: 2; }
+  .combat-center-box { order: 3; }
   .compendium-grid { grid-template-columns: 1fr; }
   .roulette-body { grid-template-columns: 1fr; }
 }
@@ -2097,35 +2171,37 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 /* 手機直立螢幕（360px–680px）流暢操作排版 */
 @media (max-width: 680px) {
   body { overflow-x: hidden; }
-  .game-container { padding: 6px; gap: 6px; }
+  #game-container { padding: 6px; gap: 6px; }
   .hud-box { padding: 7px 9px; }
-  .room-meta { flex-wrap: wrap; gap: 6px; font-size: 12px; }
   .chaos-dust-top { flex-wrap: wrap; gap: 5px; }
   .btn-chaos-roulette { font-size: 11px; padding: 4px 8px; }
-  .room-actions { flex-wrap: wrap; gap: 4px; }
-  .room-actions button { padding: 5px 8px; font-size: 11.5px; touch-action: manipulation; }
-
-  .metrics-bar { flex-direction: column; align-items: stretch; gap: 6px; padding: 7px 9px; }
-  .metrics-group { justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .metric-item { font-size: 12.5px; }
-  .tactics-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .tactics-row { flex-wrap: wrap; gap: 5px; }
+  .tactics-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; width: 100%; }
+  .combat-quick-actions { width: 100%; display: flex; gap: 5px; }
+  .combat-quick-actions button { flex: 1; padding: 6px 8px; touch-action: manipulation; }
   .btn-tactic { padding: 7px 4px; font-size: 11.5px; text-align: center; touch-action: manipulation; }
 
   .board-section { padding: 6px; }
-  .board-header { flex-direction: column; align-items: flex-start; gap: 3px; font-size: 11.5px; }
+  .board-header { flex-direction: column; align-items: flex-start; gap: 3px; font-size: 11px; }
+  .board-live-metrics { gap: 8px; }
+  .board-right-meta { margin-left: 0; width: 100%; justify-content: space-between; flex-wrap: wrap; }
+  .board-ctrl-hint { font-size: 10.5px; white-space: normal; }
   .canvas-wrapper { width: 100%; }
   #board-canvas { width: 100%; height: auto; }
   .pause-badge { font-size: 11px; padding: 4px 10px; top: 6px; }
 
   .panel-card { padding: 7px 8px; }
   .panel-header h3 { font-size: 12px; white-space: normal; line-height: 1.3; }
+  .panel-sub-hint { display: inline-block; margin-left: 0; font-size: 10.5px; }
+  .shop-gold-pill { font-size: 12.5px; padding: 2px 7px; }
+  .shop-gold-pill strong { font-size: 13.5px; }
   .shop-rarity-odds { font-size: 10.5px; padding: 2px 6px; }
   .item-slots,
   .stash-slots {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
-    min-height: 80px;
+    min-height: 70px;
   }
   .item-card,
   .stash-slots .item-card {
@@ -2135,6 +2211,10 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   .rpg-icon-frame { width: 48px; height: 48px; }
   .item-card-name { font-size: 11.5px; }
   .item-card-meta { font-size: 10px; }
+
+  .utility-footer-bar { padding: 7px 9px; gap: 6px; }
+  .utility-actions { width: 100%; justify-content: space-between; }
+  .utility-actions button { flex: 1; padding: 6px 4px; font-size: 11px; touch-action: manipulation; }
 
   .stage-select-grid, .class-select-grid { grid-template-columns: 1fr; }
   .room-lobby-card { padding: 12px; }
@@ -2148,15 +2228,20 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
     gap: 6px;
   }
   .battle-guide-dock {
-    margin-top: 6px;
-    padding: 6px 8px;
+    padding: 7px 9px;
   }
-  .battle-guide-dock .guide-avatar-frame {
-    width: 52px;
-    height: 52px;
+  .battle-guide-stage {
+    width: 60px;
+    height: 60px;
+    flex-shrink: 0;
   }
-  .battle-guide-dock .battle-guide-tip {
+  .battle-guide-avatar {
+    width: 54px;
+    height: 54px;
+  }
+  .battle-guide-text {
     font-size: 11px;
-    line-height: 1.3;
+    line-height: 1.35;
+    min-height: 0;
   }
 }

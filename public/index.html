@@ -123,6 +123,7 @@
   <!-- 3. 主戰鬥畫面（包覆於全螢幕震動容器內） -->
   <div id="screen-shake-root">
     <div id="game-container" class="hidden">
+      <!-- 1. 頂部戰鬥焦點列：Boss 資訊｜混沌星塵與即時戰術｜全隊狀態 -->
       <header class="top-hud">
         <!-- Boss 資訊與負面狀態欄 -->
         <div class="hud-box boss-box" id="boss-hud-box">
@@ -157,14 +158,8 @@
           </div>
         </div>
 
-        <!-- 中央房間、個人金幣與團隊混沌星塵共享條 -->
-        <div class="hud-box room-box">
-          <div class="room-meta">
-            <span>房間: <strong id="hud-room-code">-</strong></span>
-            <span>時間: <strong id="hud-time">0.0s</strong></span>
-            <span class="gold-display" title="每位玩家獨立個人金幣，買牌、刷新與賣出皆互不干涉">個人💰 <strong id="hud-gold">30</strong></span>
-          </div>
-
+        <!-- 中央高頻戰術控制：團隊混沌星塵＋全隊戰術指令＋暫停／下一關 -->
+        <div class="hud-box combat-center-box">
           <!-- 團隊共用資源【混沌星塵】共享條（初始 3 / 上限 10） -->
           <div id="chaos-dust-panel" class="chaos-dust-panel" title="擊破 Boss 階段護盾／蓄力護盾、或觸發 [團隊連攜] 時全隊 +1 星塵">
             <div class="chaos-dust-top">
@@ -177,14 +172,16 @@
             <div id="chaos-dust-pips" class="chaos-dust-pips" aria-label="團隊混沌星塵計量條"></div>
           </div>
 
-          <div class="players-row" id="hud-players"></div>
-          <div class="room-actions">
-            <button id="btn-next-stage" class="btn-next-stage hidden">🔥 挑戰下一關</button>
-            <button id="btn-pause" class="btn-pause">⏸️ 暫停</button>
-            <button id="btn-open-compendium-hud" type="button" class="btn-secondary btn-compendium-mini" title="開啟 315 件道具圖鑑">📖 圖鑑</button>
-            <button id="btn-mute" class="btn-secondary btn-mute" title="切換戰鬥音效（內建防爆音限流混音）">🔊 音效</button>
-            <button id="btn-back-lobby" class="btn-secondary">大廳</button>
-            <button id="btn-restart" class="btn-secondary">重開</button>
+          <div class="tactics-row">
+            <div class="tactics-group">
+              <button id="tac-overdrive" class="btn-tactic" title="5秒內冷卻加速 +35%（耗體+20%）並獲得 3 層迅捷">🔥 猛攻</button>
+              <button id="tac-fortify" class="btn-tactic" title="立即獲得 38 護盾與 3 層堅壁">🛡️ 鐵壁</button>
+              <button id="tac-breathe" class="btn-tactic" title="立即恢復 38 體力、解除喘氣並獲得 3 層專注">⚡ 調息</button>
+            </div>
+            <div class="combat-quick-actions">
+              <button id="btn-next-stage" class="btn-next-stage hidden">🔥 下一關</button>
+              <button id="btn-pause" class="btn-pause">⏸️ 暫停</button>
+            </div>
           </div>
         </div>
 
@@ -213,69 +210,46 @@
         </div>
       </header>
 
-      <!-- 數據統計與全隊戰術指令 -->
-      <section class="metrics-bar">
-        <div class="metrics-group">
-          <div class="metric-item"><span class="muted">DPS</span><strong id="m-dps" style="color:#fb923c;">0.0</strong></div>
-          <div class="metric-item"><span class="muted">回血/s</span><strong id="m-hps" style="color:#4ade80;">0.0</strong></div>
-          <div class="metric-item"><span class="muted">護盾/s</span><strong id="m-sps" style="color:#60a5fa;">0.0</strong></div>
-          <div class="metric-item"><span class="muted">總傷</span><strong id="m-total-dmg">0</strong></div>
-        </div>
-        <div class="tactics-group">
-          <button id="tac-overdrive" class="btn-tactic" title="5秒內冷卻加速 +35%（耗體+20%）並獲得 3 層迅捷">🔥 全力猛攻</button>
-          <button id="tac-fortify" class="btn-tactic" title="立即獲得 38 護盾與 3 層堅壁">🛡️ 緊急鐵壁</button>
-          <button id="tac-breathe" class="btn-tactic" title="立即恢復 38 體力、解除喘氣並獲得 3 層專注">⚡ 戰術調息</button>
-        </div>
-      </section>
-
-      <!-- 中央共用 14x10 背包 -->
+      <!-- 2. 主戰焦點區：緊貼 Boss 下方的 14x10 背包格子與即時戰況數據 -->
       <main class="board-section">
         <div class="board-header">
-          <span>🎒 全隊共用大背包（14 × 10）— <strong>建議 3~4 把核心武器＋回體/減耗輔助</strong>｜電腦 R/右鍵旋轉｜手機按住拖曳・另指輕點旋轉</span>
-          <span id="toast-msg" class="toast-msg"></span>
+          <div class="board-live-metrics">
+            <span class="board-title-label">🎒 14×10 主戰背包</span>
+            <span class="metric-chip"><span class="muted">DPS</span> <strong id="m-dps" style="color:#fb923c;">0.0</strong></span>
+            <span class="metric-chip"><span class="muted">回血/s</span> <strong id="m-hps" style="color:#4ade80;">0.0</strong></span>
+            <span class="metric-chip"><span class="muted">護盾/s</span> <strong id="m-sps" style="color:#60a5fa;">0.0</strong></span>
+            <span class="metric-chip"><span class="muted">總傷</span> <strong id="m-total-dmg">0</strong></span>
+          </div>
+          <div class="board-right-meta">
+            <span id="toast-msg" class="toast-msg"></span>
+            <span class="board-ctrl-hint">電腦 R/右鍵旋轉 · 手機按住拖曳・另指輕點旋轉</span>
+          </div>
         </div>
         <div class="canvas-wrapper">
           <canvas id="board-canvas"></canvas>
           <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（Space 繼續）</div>
         </div>
-
-        <!-- 戰鬥中動態指引看板娘（停駐於棋盤右側留白區，絕不遮擋棋盤） -->
-        <aside id="battle-guide-dock" class="battle-guide-dock" data-guide="miku" data-mood="happy" aria-label="即時戰術指引夥伴">
-          <div class="battle-guide-head">
-            <div class="battle-guide-switchers" role="group" aria-label="切換戰鬥看板夥伴">
-              <button type="button" class="bg-mini-btn active" data-guide-select="miku" title="切換初音">初音</button>
-              <button type="button" class="bg-mini-btn" data-guide-select="yumeko" title="切換夢子">夢子</button>
-              <button type="button" class="bg-mini-btn" data-guide-select="remilia" title="切換蕾米">蕾米</button>
-            </div>
-            <button id="btn-toggle-battle-guide" type="button" class="bg-collapse-btn" title="收合／展開指引">−</button>
-          </div>
-          <div class="battle-guide-content">
-            <div class="battle-guide-stage" id="battle-guide-stage" title="點擊切換下一則提示">
-              <div class="guide-aura-ring battle-aura"></div>
-              <img id="battle-guide-avatar" class="battle-guide-avatar" src="/src/assets/images/anime_guide_miku_1796868268318.jpg" alt="戰術夥伴" referrerpolicy="no-referrer" />
-              <div id="battle-guide-particles" class="guide-float-particles" aria-hidden="true"></div>
-            </div>
-            <div class="battle-guide-bubble">
-              <div class="battle-guide-meta">
-                <strong id="battle-guide-name">初音・蒼音歌姬</strong>
-                <span id="battle-guide-tag" class="battle-guide-tag">🎵 音律應援</span>
-              </div>
-              <p id="battle-guide-text" class="battle-guide-text"></p>
-            </div>
-            <div class="battle-guide-actions">
-              <button id="btn-guide-next-tip" type="button" class="bg-act-btn">💬 換則指引</button>
-              <button id="btn-guide-view-items" type="button" class="bg-act-btn accent">✨ 專屬裝備</button>
-            </div>
-          </div>
-        </aside>
       </main>
 
-      <!-- 下方個人商店（4格）與暫存區 -->
-      <footer class="bottom-panel">
+      <!-- 3. 裝備操作區：個人暫存區緊貼主戰格子，個人商店內嵌醒目個人金幣 -->
+      <section class="bottom-panel">
+        <!-- 個人暫存區（優先緊鄰棋盤，方便快速拔出與拖入） -->
+        <section class="panel-card stash-panel" id="stash-dropzone">
+          <div class="panel-header">
+            <h3>📦 個人暫存區 <span class="panel-sub-hint">拖入背包 / 拖回拔出 / 點賣出</span></h3>
+            <span id="stash-count" class="muted">0 / 12</span>
+          </div>
+          <div id="stash-list" class="item-slots stash-slots"></div>
+        </section>
+
+        <!-- 個人商店（內嵌醒目個人金幣餘額，買牌與刷新一目了然） -->
         <section class="panel-card shop-panel">
           <div class="panel-header shop-panel-header">
             <div class="shop-title-group">
               <h3>🛒 個人商店（<span id="my-class-badge">-</span>）</h3>
+              <span class="shop-gold-pill" title="每位玩家獨立個人金幣，買牌、刷新與賣出皆互不干涉">
+                個人💰 <strong id="hud-gold">30</strong>
+              </span>
               <div id="shop-rarity-odds" class="shop-rarity-odds" aria-live="polite" title="依 Boss 當前剩餘血量百分比即時調整稀有度機率">
                 <span class="odds-prefix">Boss 100%</span>
                 <span class="odds-item rarity-common">普通 65%</span>
@@ -291,14 +265,52 @@
           </div>
           <div id="shop-list" class="item-slots"></div>
         </section>
+      </section>
 
-        <section class="panel-card stash-panel" id="stash-dropzone">
-          <div class="panel-header">
-            <h3>📦 個人暫存區（按住拖入背包 / 拖回拔出 / 點「賣」或右鍵半價賣出）</h3>
-            <span id="stash-count" class="muted">0 / 12</span>
+      <!-- 4. 動態指引看板娘（桌機停駐於棋盤右側留白區，手機退至操作區下方不擋拖曳） -->
+      <aside id="battle-guide-dock" class="battle-guide-dock" data-guide="miku" data-mood="happy" aria-label="即時戰術指引夥伴">
+        <div class="battle-guide-head">
+          <div class="battle-guide-switchers" role="group" aria-label="切換戰鬥看板夥伴">
+            <button type="button" class="bg-mini-btn active" data-guide-select="miku" title="切換初音">初音</button>
+            <button type="button" class="bg-mini-btn" data-guide-select="yumeko" title="切換夢子">夢子</button>
+            <button type="button" class="bg-mini-btn" data-guide-select="remilia" title="切換蕾米">蕾米</button>
           </div>
-          <div id="stash-list" class="item-slots stash-slots"></div>
-        </section>
+          <button id="btn-toggle-battle-guide" type="button" class="bg-collapse-btn" title="收合／展開指引">−</button>
+        </div>
+        <div class="battle-guide-content">
+          <div class="battle-guide-stage" id="battle-guide-stage" title="點擊切換下一則提示">
+            <div class="guide-aura-ring battle-aura"></div>
+            <img id="battle-guide-avatar" class="battle-guide-avatar" src="/src/assets/images/anime_guide_miku_1796868268318.jpg" alt="戰術夥伴" referrerpolicy="no-referrer" />
+            <div id="battle-guide-particles" class="guide-float-particles" aria-hidden="true"></div>
+          </div>
+          <div class="battle-guide-bubble">
+            <div class="battle-guide-meta">
+              <strong id="battle-guide-name">初音・蒼音歌姬</strong>
+              <span id="battle-guide-tag" class="battle-guide-tag">🎵 音律應援</span>
+            </div>
+            <p id="battle-guide-text" class="battle-guide-text"></p>
+          </div>
+          <div class="battle-guide-actions">
+            <button id="btn-guide-next-tip" type="button" class="bg-act-btn">💬 換則指引</button>
+            <button id="btn-guide-view-items" type="button" class="bg-act-btn accent">✨ 專屬裝備</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 5. 底部低頻系統資訊列（房間、時間、隊友與音效／圖鑑／大廳／重開） -->
+      <footer class="utility-footer-bar">
+        <div class="utility-meta-group">
+          <span>房間 <strong id="hud-room-code">-</strong></span>
+          <span class="utility-sep">·</span>
+          <span>時間 <strong id="hud-time">0.0s</strong></span>
+          <div class="players-row utility-players-row" id="hud-players"></div>
+        </div>
+        <div class="room-actions utility-actions">
+          <button id="btn-open-compendium-hud" type="button" class="btn-secondary btn-compendium-mini" title="開啟 315 件道具圖鑑">📖 圖鑑</button>
+          <button id="btn-mute" class="btn-secondary btn-mute" title="切換戰鬥音效（內建防爆音限流混音）">🔊 音效</button>
+          <button id="btn-back-lobby" class="btn-secondary">大廳</button>
+          <button id="btn-restart" class="btn-secondary">重開</button>
+        </div>
       </footer>
     </div>
   </div>
