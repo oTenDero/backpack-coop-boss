@@ -10,6 +10,7 @@
     pickCompanionTip
   } = window.GameRules;
   const { AudioMixLimiter } = window.AudioLimiter;
+  const { mapClientToGrid, createTouchDragController } = window.TouchGesture;
   const {
     GENERATED_ASSETS,
     buildItemSvgDataUrl,
@@ -25,6 +26,9 @@
   const CELL_SIZE = 48;
   let GRID_COLS = 14;
   let GRID_ROWS = 10;
+
+  const touchDragCtrl = createTouchDragController({ moveThreshold: 7, liftOffsetY: 36 });
+  let touchDragAnglePulseTimer = null;
 
   let ws = null;
   let myPlayerId = null;
@@ -118,6 +122,9 @@
   const stashCountEl = document.getElementById('stash-count');
   const myClassBadgeEl = document.getElementById('my-class-badge');
   const tooltipEl = document.getElementById('tooltip');
+  const touchDragHintEl = document.getElementById('touch-drag-hint');
+  const touchDragAnglePillEl = document.getElementById('touch-drag-angle-pill');
+  const touchDragGhostEl = document.getElementById('touch-drag-ghost');
   const toastMsgEl = document.getElementById('toast-msg');
   const bannerEl = document.getElementById('banner');
 
@@ -483,14 +490,7 @@
 
   function getCanvasGridPos(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    const px = clientX - rect.left;
-    const py = clientY - rect.top;
-    return {
-      inside: px >= 0 && py >= 0 && px < rect.width && py < rect.height,
-      px, py,
-      gx: Math.floor(px / CELL_SIZE),
-      gy: Math.floor(py / CELL_SIZE)
-    };
+    return mapClientToGrid(clientX, clientY, rect, GRID_COLS, GRID_ROWS, canvas.width, canvas.height);
   }
 
   function findBoardItemAt(gx, gy) {
@@ -1250,6 +1250,15 @@
         playSfx('ui_buy');
         drag = { source: 'shop', shopIndex: idx, key: slot.key, rotation: 0, startX: e.clientX, startY: e.clientY, moved: false };
       });
+      card.addEventListener('touchstart', (e) => {
+        if (slot.bought || drag) return;
+        const touch = e.changedTouches && e.changedTouches[0];
+        if (!touch) return;
+        e.preventDefault();
+        ensureAudioCtx();
+        playSfx('ui_buy');
+        startTouchDrag(touch, { source: 'shop', shopIndex: idx, key: slot.key, rotation: 0 });
+      }, { passive: false });
       card.addEventListener('mouseenter', (e) => showDefTooltip(def, e.clientX, e.clientY));
       card.addEventListener('mousemove', (e) => moveTooltip(e.clientX, e.clientY));
       card.addEventListener('mouseleave', hideTooltip);
@@ -1263,6 +1272,7 @@
       if (!def) return;
       const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
       const spriteUrl = getItemSpriteDataUrl(st.key);
+      const sellValue = Math.floor(def.cost / 2);
       const card = document.createElement('div');
       card.className = `item-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''} ${st.mutation ? 'is-mutated' : ''}`;
       card.dataset.rarity = def.rarity;
@@ -1271,7 +1281,7 @@
       card.innerHTML = `
         <div class="item-card-top">
           <span class="item-card-name" style="color:${rDef.color}">${def.typeIcon || ''} ${def.name}</span>
-          <span class="muted">賣${Math.floor(def.cost / 2)}💰</span>
+          <button type="button" class="btn-sell-stash" aria-label="半價賣出 ${escapeHtml(def.name)}">賣${sellValue}💰</button>
         </div>
         <div class="item-card-visual">
           ${buildRpgIconFrameHtml(def, spriteUrl, 'slot-frame', st.mutation || null)}
@@ -1286,6 +1296,17 @@
         </div>
       `;
       attachSafeImgFallback(card.querySelector('.rpg-icon-img'), buildItemSvgDataUrl(def));
+      const sellBtn = card.querySelector('.btn-sell-stash');
+      if (sellBtn) {
+        sellBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+        sellBtn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+        sellBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          ensureAudioCtx();
+          sendMsg({ type: 'sell_stash', stashId: st.id });
+        });
+      }
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -1293,6 +1314,15 @@
         playSfx('ui_place');
         drag = { source: 'stash', stashId: st.id, key: st.key, rotation: 0, startX: e.clientX, startY: e.clientY, moved: false };
       });
+      card.addEventListener('touchstart', (e) => {
+        if (drag || (e.target && e.target.closest('.btn-sell-stash'))) return;
+        const touch = e.changedTouches && e.changedTouches[0];
+        if (!touch) return;
+        e.preventDefault();
+        ensureAudioCtx();
+        playSfx('ui_place');
+        startTouchDrag(touch, { source: 'stash', stashId: st.id, key: st.key, rotation: 0, mutation: st.mutation || null });
+      }, { passive: false });
       card.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         if (!drag) sendMsg({ type: 'sell_stash', stashId: st.id });
@@ -1372,7 +1402,142 @@
   }
   function hideTooltip() { tooltipEl.classList.add('hidden'); }
 
-  // === 互動控制 ===
+  // === 手機觸控拖曳浮動預覽與旋轉提示 ===
+  function renderTouchGhostPreview(key, rotation, mutation = null) {
+    if (!touchDragGhostEl) return;
+    const def = ITEM_DEFS[key];
+    if (!def) return;
+    const { cells, stars } = getRotatedGeometry(key, rotation);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const c of [...cells, ...stars]) {
+      if (c.x < minX) minX = c.x;
+      if (c.x > maxX) maxX = c.x;
+      if (c.y < minY) minY = c.y;
+      if (c.y > maxY) maxY = c.y;
+    }
+    const cols = Math.max(1, maxX - minX + 1);
+    const rows = Math.max(1, maxY - minY + 1);
+    const cellSet = new Set(cells.map((c) => `${c.x - minX},${c.y - minY}`));
+    const starSet = new Set(stars.map((s) => `${s.x - minX},${s.y - minY}`));
+    let gridCellsHtml = '';
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const k = `${x},${y}`;
+        if (cellSet.has(k)) {
+          gridCellsHtml += `<span class="tdg-cell filled" style="background:${def.color};"></span>`;
+        } else if (starSet.has(k)) {
+          gridCellsHtml += `<span class="tdg-cell star">★</span>`;
+        } else {
+          gridCellsHtml += `<span class="tdg-cell empty"></span>`;
+        }
+      }
+    }
+    const spriteUrl = getItemSpriteDataUrl(key);
+    touchDragGhostEl.innerHTML = `
+      ${buildRpgIconFrameHtml(def, spriteUrl, 'touch-ghost-frame', mutation)}
+      <div class="tdg-meta">
+        <div class="tdg-name">${escapeHtml(def.name)}</div>
+        <div class="tdg-grid" style="grid-template-columns:repeat(${cols}, 12px);">${gridCellsHtml}</div>
+      </div>
+    `;
+    attachSafeImgFallback(touchDragGhostEl.querySelector('.rpg-icon-img'), buildItemSvgDataUrl(def));
+  }
+
+  function updateTouchDragVisuals(snap, didRotate = false) {
+    if (!snap) {
+      if (touchDragHintEl) touchDragHintEl.classList.add('hidden');
+      if (touchDragGhostEl) touchDragGhostEl.classList.add('hidden');
+      return;
+    }
+    if (touchDragHintEl) {
+      touchDragHintEl.classList.remove('hidden');
+      if (touchDragAnglePillEl) {
+        touchDragAnglePillEl.textContent = `${snap.rotation * 90}°`;
+        if (didRotate) {
+          touchDragAnglePillEl.classList.remove('angle-pop');
+          void touchDragAnglePillEl.offsetWidth;
+          touchDragAnglePillEl.classList.add('angle-pop');
+          clearTimeout(touchDragAnglePulseTimer);
+          touchDragAnglePulseTimer = setTimeout(() => {
+            touchDragAnglePillEl.classList.remove('angle-pop');
+          }, 360);
+        }
+      }
+    }
+    if (touchDragGhostEl) {
+      const pos = getCanvasGridPos(snap.targetX, snap.targetY);
+      // 進入棋盤後由棋盤即時畫出精準格線與星號預覽；在商店／暫存區拖曳時顯示浮動卡塊
+      if (pos.inside) {
+        touchDragGhostEl.classList.add('hidden');
+      } else {
+        touchDragGhostEl.classList.remove('hidden');
+        touchDragGhostEl.style.left = `${snap.targetX}px`;
+        touchDragGhostEl.style.top = `${snap.targetY}px`;
+      }
+    }
+  }
+
+  function startTouchDrag(touch, payload) {
+    hideTooltip();
+    const snap = touchDragCtrl.start(touch.identifier, touch.clientX, touch.clientY, payload);
+    drag = {
+      ...payload,
+      isTouch: true,
+      startX: snap.startX,
+      startY: snap.startY,
+      moved: false,
+      rotatedCount: 0
+    };
+    mouseClientX = snap.targetX;
+    mouseClientY = snap.targetY;
+    renderTouchGhostPreview(payload.key, snap.rotation, payload.mutation || null);
+    updateTouchDragVisuals(snap, false);
+  }
+
+  function finishDragDrop(cur, clientX, clientY, opts = {}) {
+    stashDropzone.classList.remove('drop-highlight');
+    const pos = getCanvasGridPos(clientX, clientY);
+
+    if (cur.source === 'shop' && !pos.inside && !cur.moved) {
+      sendMsg({ type: 'buy_to_stash', shopIndex: cur.shopIndex });
+      return;
+    }
+
+    // 手機單點已放置的棋盤裝備（未拖動且未旋轉）：顯示該道具詳細 Tooltip
+    if (opts.isTouch && cur.source === 'board' && !cur.moved && !cur.rotatedCount) {
+      const it = gameState && gameState.boardItems.find((b) => b.id === cur.itemId);
+      if (it && ITEM_DEFS[it.key]) {
+        hoveredBoardItemId = it.id;
+        showDefTooltip(ITEM_DEFS[it.key], clientX, clientY, it);
+      }
+      return;
+    }
+
+    if (cur.source === 'board') {
+      const r = stashDropzone.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        sendMsg({ type: 'retrieve_item', itemId: cur.itemId });
+        return;
+      }
+    }
+
+    if (pos.inside) {
+      const ignoreId = cur.source === 'board' ? cur.itemId : null;
+      if (!canPlaceClient(cur.key, pos.gx, pos.gy, cur.rotation, ignoreId)) {
+        showToast('無法放置：與其他道具重疊或超出邊界');
+        return;
+      }
+      if (cur.source === 'shop') {
+        sendMsg({ type: 'buy_and_place', shopIndex: cur.shopIndex, x: pos.gx, y: pos.gy, rotation: cur.rotation });
+      } else if (cur.source === 'stash') {
+        sendMsg({ type: 'place_from_stash', stashId: cur.stashId, x: pos.gx, y: pos.gy, rotation: cur.rotation });
+      } else if (cur.source === 'board') {
+        sendMsg({ type: 'move_item', itemId: cur.itemId, x: pos.gx, y: pos.gy, rotation: cur.rotation });
+      }
+    }
+  }
+
+  // === 互動控制（滑鼠＋手機多指觸控） ===
   canvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || !gameState || gameState.status !== 'playing') return;
     const pos = getCanvasGridPos(e.clientX, e.clientY);
@@ -1382,6 +1547,91 @@
 
     drag = { source: 'board', itemId: item.id, key: item.key, rotation: item.rotation, startX: e.clientX, startY: e.clientY, moved: false };
     hideTooltip();
+  });
+
+  canvas.addEventListener('touchstart', (e) => {
+    if (drag || !gameState || gameState.status !== 'playing') return;
+    const touch = e.changedTouches && e.changedTouches[0];
+    if (!touch) return;
+    const pos = getCanvasGridPos(touch.clientX, touch.clientY);
+    if (!pos.inside) return;
+    const item = findBoardItemAt(pos.gx, pos.gy);
+    if (!item) {
+      hideTooltip();
+      return;
+    }
+    e.preventDefault();
+    ensureAudioCtx();
+    playSfx('ui_place');
+    startTouchDrag(touch, {
+      source: 'board',
+      itemId: item.id,
+      key: item.key,
+      rotation: item.rotation,
+      mutation: item.mutation || null
+    });
+  }, { passive: false });
+
+  window.addEventListener('touchstart', (e) => {
+    const activeSnap = touchDragCtrl.getSnapshot();
+    if (activeSnap && drag && drag.isTouch) {
+      const res = touchDragCtrl.onTouchStart(Array.from(e.changedTouches || []));
+      if (res.rotated) {
+        e.preventDefault();
+        drag.rotation = res.rotation;
+        drag.rotatedCount = (drag.rotatedCount || 0) + 1;
+        playSfx('ui_place');
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try { navigator.vibrate(16); } catch {}
+        }
+        renderTouchGhostPreview(drag.key, drag.rotation, drag.mutation || null);
+        updateTouchDragVisuals(res.session, true);
+      }
+      return;
+    }
+    // 非拖曳狀態下點空白區自動關閉手機 Tooltip
+    if (tooltipEl && !tooltipEl.classList.contains('hidden')) {
+      const target = e.target;
+      if (target !== canvas && !tooltipEl.contains(target)) {
+        hoveredBoardItemId = null;
+        hideTooltip();
+      }
+    }
+  }, { passive: false });
+
+  window.addEventListener('touchmove', (e) => {
+    if (!drag || !drag.isTouch) return;
+    const res = touchDragCtrl.onTouchMove(Array.from(e.changedTouches || []));
+    if (!res.updated || !res.session) return;
+    e.preventDefault();
+    const snap = res.session;
+    drag.moved = snap.moved;
+    mouseClientX = snap.targetX;
+    mouseClientY = snap.targetY;
+    const r = stashDropzone.getBoundingClientRect();
+    const overStash = drag.source === 'board' && snap.targetX >= r.left && snap.targetX <= r.right && snap.targetY >= r.top && snap.targetY <= r.bottom;
+    stashDropzone.classList.toggle('drop-highlight', overStash);
+    updateTouchDragVisuals(snap, false);
+  }, { passive: false });
+
+  window.addEventListener('touchend', (e) => {
+    if (!drag || !drag.isTouch) return;
+    const res = touchDragCtrl.onTouchEnd(Array.from(e.changedTouches || []));
+    if (!res.finished) return;
+    e.preventDefault();
+    const cur = { ...drag, rotation: res.payload.rotation, moved: res.payload.moved, rotatedCount: res.payload.rotatedCount };
+    drag = null;
+    updateTouchDragVisuals(null);
+    finishDragDrop(cur, res.payload.targetX, res.payload.targetY, { isTouch: true });
+  }, { passive: false });
+
+  window.addEventListener('touchcancel', (e) => {
+    if (!drag || !drag.isTouch) return;
+    const res = touchDragCtrl.onTouchCancel(Array.from(e.changedTouches || []));
+    if (!res.finished) return;
+    drag = null;
+    stashDropzone.classList.remove('drop-highlight');
+    updateTouchDragVisuals(null);
   });
 
   window.addEventListener('mousemove', (e) => {
@@ -1409,40 +1659,10 @@
   });
 
   window.addEventListener('mouseup', (e) => {
-    if (!drag || e.button !== 0) return;
+    if (!drag || drag.isTouch || e.button !== 0) return;
     const cur = drag;
     drag = null;
-    stashDropzone.classList.remove('drop-highlight');
-
-    const pos = getCanvasGridPos(e.clientX, e.clientY);
-
-    if (cur.source === 'shop' && !pos.inside && !cur.moved) {
-      sendMsg({ type: 'buy_to_stash', shopIndex: cur.shopIndex });
-      return;
-    }
-
-    if (cur.source === 'board') {
-      const r = stashDropzone.getBoundingClientRect();
-      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
-        sendMsg({ type: 'retrieve_item', itemId: cur.itemId });
-        return;
-      }
-    }
-
-    if (pos.inside) {
-      const ignoreId = cur.source === 'board' ? cur.itemId : null;
-      if (!canPlaceClient(cur.key, pos.gx, pos.gy, cur.rotation, ignoreId)) {
-        showToast('無法放置：與其他道具重疊或超出邊界');
-        return;
-      }
-      if (cur.source === 'shop') {
-        sendMsg({ type: 'buy_and_place', shopIndex: cur.shopIndex, x: pos.gx, y: pos.gy, rotation: cur.rotation });
-      } else if (cur.source === 'stash') {
-        sendMsg({ type: 'place_from_stash', stashId: cur.stashId, x: pos.gx, y: pos.gy, rotation: cur.rotation });
-      } else if (cur.source === 'board') {
-        sendMsg({ type: 'move_item', itemId: cur.itemId, x: pos.gx, y: pos.gy, rotation: cur.rotation });
-      }
-    }
+    finishDragDrop(cur, e.clientX, e.clientY, { isTouch: false });
   });
 
   // === 315 件神兵道具圖鑑（隨時可查） ===

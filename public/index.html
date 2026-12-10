@@ -231,7 +231,7 @@
       <!-- 中央共用 14x10 背包 -->
       <main class="board-section">
         <div class="board-header">
-          <span>🎒 全隊共用大背包（14 × 10）— <strong>建議 3~4 把核心武器＋回體/減耗輔助</strong>｜暫停可買與調陣｜3 秒後可拔出</span>
+          <span>🎒 全隊共用大背包（14 × 10）— <strong>建議 3~4 把核心武器＋回體/減耗輔助</strong>｜電腦 R/右鍵旋轉｜手機按住拖曳・另指輕點旋轉</span>
           <span id="toast-msg" class="toast-msg"></span>
         </div>
         <div class="canvas-wrapper">
@@ -294,7 +294,7 @@
 
         <section class="panel-card stash-panel" id="stash-dropzone">
           <div class="panel-header">
-            <h3>📦 個人暫存區（拖入背包 / 拖回拔出 / 右鍵半價賣出）</h3>
+            <h3>📦 個人暫存區（按住拖入背包 / 拖回拔出 / 點「賣」或右鍵半價賣出）</h3>
             <span id="stash-count" class="muted">0 / 12</span>
           </div>
           <div id="stash-list" class="item-slots stash-slots"></div>
@@ -440,11 +440,19 @@
     </div>
   </div>
 
+  <!-- 手機觸控拖曳浮動預覽與旋轉提示 -->
+  <div id="touch-drag-hint" class="touch-drag-hint hidden" aria-live="polite">
+    <span id="touch-drag-hint-text">✋ 按住拖曳・另指點一下旋轉</span>
+    <span id="touch-drag-angle-pill" class="touch-drag-angle-pill">0°</span>
+  </div>
+  <div id="touch-drag-ghost" class="touch-drag-ghost hidden" aria-hidden="true"></div>
+
   <div id="tooltip" class="tooltip hidden"></div>
   <div id="banner" class="banner hidden"></div>
 
   <script src="/shared/gameRules.js"></script>
   <script src="/shared/audioLimiter.js"></script>
+  <script src="/shared/touchGesture.js"></script>
   <script src="/shared/giIconMapper.js"></script>
   <script src="/shared/giIconBundle.js"></script>
   <script src="/shared/items/berserkerItems.js"></script>

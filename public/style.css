@@ -422,8 +422,8 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 }
 .board-header { width: 100%; display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: #cbd5e1; margin-bottom: 5px; }
 .toast-msg { color: #fda4af; font-weight: 700; min-height: 18px; }
-.canvas-wrapper { position: relative; display: inline-block; border-radius: 8px; overflow: hidden; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
-#board-canvas { display: block; background: #111622; cursor: grab; }
+.canvas-wrapper { position: relative; display: inline-block; max-width: 100%; border-radius: 8px; overflow: hidden; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
+#board-canvas { display: block; max-width: 100%; height: auto; background: #111622; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #board-canvas:active { cursor: grabbing; }
 
 .pause-badge {
@@ -431,15 +431,16 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   top: 10px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100% - 16px);
   pointer-events: none;
   background: rgba(15, 23, 42, 0.9);
   border: 1px solid #38bdf8;
   color: #7dd3fc;
-  padding: 6px 16px;
+  padding: 6px 14px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
-  white-space: nowrap;
+  text-align: center;
 }
 
 /* 下方 4 格商店與暫存區 */
@@ -484,6 +485,10 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   flex-direction: column;
   gap: 4px;
   transition: border-color 0.15s, transform 0.1s, box-shadow 0.15s;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .item-card.rarity-border-common { border-color: #475569; }
 .item-card.rarity-border-rare { border-color: #0284c7; background: linear-gradient(180deg, rgba(14, 116, 144, 0.14), #131824 55%); }
@@ -1972,4 +1977,186 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   .top-hud, .bottom-panel { grid-template-columns: 1fr; }
   .compendium-grid { grid-template-columns: 1fr; }
   .roulette-body { grid-template-columns: 1fr; }
+}
+
+/* ==================== 手機觸控操作（拖曳預覽、旋轉提示與暫存區賣出鈕） ==================== */
+.btn-sell-stash {
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(113, 63, 18, 0.55);
+  color: #fde047;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+.btn-sell-stash:hover,
+.btn-sell-stash:active {
+  background: rgba(161, 98, 7, 0.85);
+  border-color: #fef08a;
+  color: #ffffff;
+}
+
+.touch-drag-hint {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1450;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 20px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(24, 12, 48, 0.94);
+  border: 1.5px solid #c084fc;
+  color: #f5d0fe;
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65), 0 0 18px rgba(192, 38, 211, 0.5);
+}
+.touch-drag-angle-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #9333ea, #d946ef);
+  border: 1px solid #fde047;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.14s ease;
+}
+.touch-drag-angle-pill.angle-pop {
+  transform: scale(1.28);
+  background: linear-gradient(135deg, #eab308, #f59e0b);
+  color: #111827;
+}
+
+.touch-drag-ghost {
+  position: fixed;
+  z-index: 1440;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1.5px solid #e879f9;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.68), 0 0 22px rgba(192, 38, 211, 0.45);
+}
+.rpg-icon-frame.touch-ghost-frame {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+}
+.rpg-icon-frame.touch-ghost-frame .rpg-icon-inner { border-radius: 7px; }
+.tdg-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tdg-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+.tdg-grid {
+  display: inline-grid;
+  gap: 2px;
+}
+.tdg-cell {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  line-height: 1;
+}
+.tdg-cell.filled { border: 1px solid rgba(255, 255, 255, 0.55); }
+.tdg-cell.star {
+  background: rgba(250, 204, 21, 0.25);
+  border: 1px dashed #fde047;
+  color: #fde047;
+}
+.tdg-cell.empty { background: transparent; }
+
+/* 手機直立螢幕（360px–680px）流暢操作排版 */
+@media (max-width: 680px) {
+  body { overflow-x: hidden; }
+  .game-container { padding: 6px; gap: 6px; }
+  .hud-box { padding: 7px 9px; }
+  .room-meta { flex-wrap: wrap; gap: 6px; font-size: 12px; }
+  .chaos-dust-top { flex-wrap: wrap; gap: 5px; }
+  .btn-chaos-roulette { font-size: 11px; padding: 4px 8px; }
+  .room-actions { flex-wrap: wrap; gap: 4px; }
+  .room-actions button { padding: 5px 8px; font-size: 11.5px; touch-action: manipulation; }
+
+  .metrics-bar { flex-direction: column; align-items: stretch; gap: 6px; padding: 7px 9px; }
+  .metrics-group { justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .metric-item { font-size: 12.5px; }
+  .tactics-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .btn-tactic { padding: 7px 4px; font-size: 11.5px; text-align: center; touch-action: manipulation; }
+
+  .board-section { padding: 6px; }
+  .board-header { flex-direction: column; align-items: flex-start; gap: 3px; font-size: 11.5px; }
+  .canvas-wrapper { width: 100%; }
+  #board-canvas { width: 100%; height: auto; }
+  .pause-badge { font-size: 11px; padding: 4px 10px; top: 6px; }
+
+  .panel-card { padding: 7px 8px; }
+  .panel-header h3 { font-size: 12px; white-space: normal; line-height: 1.3; }
+  .shop-rarity-odds { font-size: 10.5px; padding: 2px 6px; }
+  .item-slots,
+  .stash-slots {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    min-height: 80px;
+  }
+  .item-card,
+  .stash-slots .item-card {
+    width: 100%;
+    padding: 6px;
+  }
+  .rpg-icon-frame { width: 48px; height: 48px; }
+  .item-card-name { font-size: 11.5px; }
+  .item-card-meta { font-size: 10px; }
+
+  .stage-select-grid, .class-select-grid { grid-template-columns: 1fr; }
+  .room-lobby-card { padding: 12px; }
+  .room-lobby-header { flex-direction: column; align-items: stretch; gap: 8px; }
+  .tooltip { max-width: calc(100vw - 20px); font-size: 12px; }
+
+  .touch-drag-hint {
+    white-space: nowrap;
+    font-size: 11.5px;
+    padding: 5px 11px;
+    gap: 6px;
+  }
+  .battle-guide-dock {
+    margin-top: 6px;
+    padding: 6px 8px;
+  }
+  .battle-guide-dock .guide-avatar-frame {
+    width: 52px;
+    height: 52px;
+  }
+  .battle-guide-dock .battle-guide-tip {
+    font-size: 11px;
+    line-height: 1.3;
+  }
 }

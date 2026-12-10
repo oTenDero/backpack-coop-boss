@@ -307,6 +307,62 @@ test('Personal gold economy scales fairly across stages and player counts; Chaos
   assert.ok(seenTiers.has('blessed') && seenTiers.has('volatile') && seenTiers.has('cursed'), 'Chaos Roulette should include blessed, volatile, and cursed outcomes');
 });
 
+test('Mobile TouchGesture: hold-and-drag + second-finger tap-to-rotate + scaled canvas mapping', () => {
+  const {
+    mapClientToGrid,
+    computeDragPointer,
+    createTouchDragController
+  } = require('./touchGesture');
+
+  const desk = mapClientToGrid(100 + 48 * 3 + 10, 50 + 48 * 2 + 10, { left: 100, top: 50, width: 672, height: 480 }, 14, 10, 672, 480);
+  assert.equal(desk.inside, true);
+  assert.equal(desk.gx, 3);
+  assert.equal(desk.gy, 2);
+
+  const mob = mapClientToGrid(20 + 25 * 7 + 5, 100 + 25 * 4 + 5, { left: 20, top: 100, width: 350, height: 250 }, 14, 10, 672, 480);
+  assert.equal(mob.inside, true);
+  assert.equal(mob.gx, 7);
+  assert.equal(mob.gy, 4);
+
+  assert.deepEqual(computeDragPointer(150, 400, true, false, 36), { x: 150, y: 400 });
+  assert.deepEqual(computeDragPointer(150, 400, true, true, 36), { x: 150, y: 364 });
+
+  const ctrl = createTouchDragController({ moveThreshold: 7, liftOffsetY: 36 });
+  const s0 = ctrl.start(1, 100, 600, { source: 'shop', shopIndex: 0, key: 'b_c01', rotation: 0 });
+  assert.equal(s0.rotation, 0);
+  assert.equal(s0.moved, false);
+
+  const m1 = ctrl.onTouchMove([{ identifier: 1, clientX: 180, clientY: 320 }]);
+  assert.equal(m1.updated, true);
+  assert.equal(m1.session.moved, true);
+  assert.equal(m1.session.targetY, 320 - 36);
+
+  // Tap finger #2 while holding finger #1 -> rotates to 1 (90 deg)
+  const r1 = ctrl.onTouchStart([{ identifier: 2, clientX: 310, clientY: 500 }]);
+  assert.equal(r1.rotated, true);
+  assert.equal(r1.rotation, 1);
+
+  // Release finger #2 -> primary drag must stay active
+  const e2 = ctrl.onTouchEnd([{ identifier: 2, clientX: 310, clientY: 500 }]);
+  assert.equal(e2.finished, false);
+  assert.equal(ctrl.getSnapshot().rotation, 1);
+
+  // Tap again while still holding -> rotates to 2 (180 deg)
+  const r2 = ctrl.onTouchStart([{ identifier: 3, clientX: 320, clientY: 510 }]);
+  assert.equal(r2.rotated, true);
+  assert.equal(r2.rotation, 2);
+  ctrl.onTouchEnd([{ identifier: 3, clientX: 320, clientY: 510 }]);
+
+  // Release primary finger #1 -> finishes drop with rotation === 2
+  const drop = ctrl.onTouchEnd([{ identifier: 1, clientX: 190, clientY: 300 }]);
+  assert.equal(drop.finished, true);
+  assert.equal(drop.cancelled, false);
+  assert.equal(drop.payload.rotation, 2);
+  assert.equal(drop.payload.moved, true);
+  assert.equal(drop.payload.targetY, 300 - 36);
+  assert.equal(ctrl.getSnapshot(), null);
+});
+
 
 
 
