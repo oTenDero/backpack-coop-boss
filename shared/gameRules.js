@@ -458,6 +458,97 @@
     };
   }
 
+  /**
+   * 統計全道具池與各職業／通用池的即時各稀有度、武器與團隊連攜件數
+   */
+  function summarizeItemPool(itemDefs) {
+    const allItems = Object.values(itemDefs || {});
+    const makeBucket = () => ({
+      total: 0,
+      common: 0,
+      rare: 0,
+      epic: 0,
+      legendary: 0,
+      weapons: 0,
+      coop: 0
+    });
+
+    const overall = makeBucket();
+    const byPool = {};
+
+    for (const item of allItems) {
+      if (!item) continue;
+      const poolKey = item.cls || 'shared';
+      if (!byPool[poolKey]) byPool[poolKey] = makeBucket();
+      const target = byPool[poolKey];
+
+      overall.total += 1;
+      target.total += 1;
+      if (RARITY_ORDER.includes(item.rarity)) {
+        overall[item.rarity] += 1;
+        target[item.rarity] += 1;
+      }
+      if (item.type === 'weapon') {
+        overall.weapons += 1;
+        target.weapons += 1;
+      }
+      if (item.coopSynergy) {
+        overall.coop += 1;
+        target.coop += 1;
+      }
+    }
+
+    return { overall, byPool };
+  }
+
+  /**
+   * 圖鑑多條件篩選與排序（依職業/通用、稀有度、道具類型、團隊連攜、關鍵字搜尋）
+   */
+  function filterCompendiumItems(itemDefs, filters = {}) {
+    const {
+      pool = 'all',
+      rarity = 'all',
+      type = 'all',
+      coopOnly = false,
+      query = ''
+    } = filters;
+
+    const q = String(query || '').trim().toLowerCase();
+    const rarityRank = { common: 0, rare: 1, epic: 2, legendary: 3 };
+    const typeRank = { weapon: 0, armor: 1, accessory: 2, relic: 3, potion: 4, food: 5 };
+
+    const list = Object.values(itemDefs || []).filter((item) => {
+      if (!item) return false;
+      if (pool !== 'all' && item.cls !== pool) return false;
+      if (rarity !== 'all' && item.rarity !== rarity) return false;
+      if (type !== 'all' && item.type !== type) return false;
+      if (coopOnly && !item.coopSynergy) return false;
+      if (q) {
+        const haystack = [
+          item.name,
+          item.desc,
+          item.typeName,
+          item.coopSynergy ? item.coopSynergy.label : '',
+          item.coopSynergy ? item.coopSynergy.summary : ''
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      const rDiff = (rarityRank[a.rarity] ?? 9) - (rarityRank[b.rarity] ?? 9);
+      if (rDiff !== 0) return rDiff;
+      const tDiff = (typeRank[a.type] ?? 9) - (typeRank[b.type] ?? 9);
+      if (tDiff !== 0) return tDiff;
+      return String(a.key).localeCompare(String(b.key));
+    });
+
+    return list;
+  }
+
   return {
     RARITY_ORDER,
     RARITY_DEFS,
@@ -476,6 +567,8 @@
     evaluateBoardStaminaProfile,
     computeBloodErosionDamage,
     computeShieldDetonationDamage,
-    computeLowHpVignetteParams
+    computeLowHpVignetteParams,
+    summarizeItemPool,
+    filterCompendiumItems
   };
 });

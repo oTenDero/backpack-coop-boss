@@ -26,6 +26,7 @@
           <input id="input-room" type="text" maxlength="12" value="BOSS01" placeholder="輸入相同代碼即可同房" />
         </div>
         <button id="btn-join" class="btn-primary">進入房間大廳</button>
+        <button id="btn-open-compendium-login" type="button" class="btn-secondary btn-compendium-wide">📖 搶先瀏覽 315 件全道具圖鑑</button>
         <p id="lobby-error" class="error-text"></p>
       </div>
     </div>
@@ -39,7 +40,10 @@
           <h2>🏰 戰前大廳 — 房間：<span id="lobby-room-code" class="highlight">BOSS01</span></h2>
           <p class="subtitle" style="margin:4px 0 0;">每職業擁有 55 件專屬裝備（20普/15稀/10史/10傳）＋40 件全職業通用裝備，善用【鄰近星號】與 [團隊連攜] 擊敗 Boss！</p>
         </div>
-        <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">⚔️ 開始討伐</button>
+        <div class="lobby-header-actions">
+          <button id="btn-open-compendium-lobby" type="button" class="btn-compendium">📖 道具圖鑑 (315)</button>
+          <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">⚔️ 開始討伐</button>
+        </div>
       </div>
 
       <div class="lobby-section">
@@ -109,10 +113,11 @@
           <div class="players-row" id="hud-players"></div>
           <div class="room-actions">
             <button id="btn-next-stage" class="btn-next-stage hidden">🔥 挑戰下一關</button>
-            <button id="btn-pause" class="btn-pause">⏸️ 暫停 (Space)</button>
+            <button id="btn-pause" class="btn-pause">⏸️ 暫停</button>
+            <button id="btn-open-compendium-hud" type="button" class="btn-secondary btn-compendium-mini" title="開啟 315 件道具圖鑑">📖 圖鑑</button>
             <button id="btn-mute" class="btn-secondary btn-mute" title="切換戰鬥音效（內建防爆音限流混音）">🔊 音效</button>
             <button id="btn-back-lobby" class="btn-secondary">大廳</button>
-            <button id="btn-restart" class="btn-secondary">重開本關</button>
+            <button id="btn-restart" class="btn-secondary">重開</button>
           </div>
         </div>
 
@@ -241,6 +246,50 @@
 
   <!-- 螢幕空間浮動傷害數字層 -->
   <div id="floating-damage-layer" class="floating-damage-layer" aria-hidden="true"></div>
+
+  <!-- 315 件神兵道具圖鑑視窗 -->
+  <div id="compendium-modal" class="compendium-modal hidden" role="dialog" aria-modal="true" aria-labelledby="compendium-title">
+    <div class="compendium-backdrop" id="compendium-backdrop"></div>
+    <div class="compendium-panel">
+      <div class="compendium-header">
+        <div>
+          <h2 id="compendium-title">📖 315 件神兵道具圖鑑</h2>
+          <div id="compendium-pool-stats" class="compendium-pool-stats"></div>
+        </div>
+        <button id="btn-close-compendium" type="button" class="btn-secondary btn-close-compendium" aria-label="關閉道具圖鑑">✕ 關閉 (ESC)</button>
+      </div>
+
+      <div id="compendium-pool-tabs" class="compendium-pool-tabs" role="tablist" aria-label="職業與共用道具池切換"></div>
+
+      <div class="compendium-toolbar">
+        <div id="compendium-rarity-tabs" class="compendium-seg-group" role="group" aria-label="稀有度篩選">
+          <button type="button" class="seg-btn active" data-rarity="all">全部品質</button>
+          <button type="button" class="seg-btn rarity-common" data-rarity="common">普通</button>
+          <button type="button" class="seg-btn rarity-rare" data-rarity="rare">稀有</button>
+          <button type="button" class="seg-btn rarity-epic" data-rarity="epic">史詩</button>
+          <button type="button" class="seg-btn rarity-legendary" data-rarity="legendary">傳說</button>
+        </div>
+
+        <select id="compendium-type-select" class="compendium-select" aria-label="道具類型篩選">
+          <option value="all">全部類型</option>
+          <option value="weapon">⚔️ 武器</option>
+          <option value="armor">🛡️ 防具</option>
+          <option value="accessory">💍 飾品</option>
+          <option value="relic">🔮 魔導器</option>
+          <option value="potion">🧪 藥水</option>
+          <option value="food">🍖 食物</option>
+        </select>
+
+        <button id="compendium-coop-toggle" type="button" class="seg-btn coop-toggle-btn">✨ 僅顯示 [團隊連攜]</button>
+
+        <input id="compendium-search" class="compendium-search" type="search" placeholder="搜尋名稱或詞條（如：大蔥、血蝕、尖刺）" aria-label="搜尋道具" />
+
+        <div id="compendium-result-count" class="compendium-result-count">顯示 315 / 315 件</div>
+      </div>
+
+      <div id="compendium-grid" class="compendium-grid"></div>
+    </div>
+  </div>
 
   <div id="tooltip" class="tooltip hidden"></div>
   <div id="banner" class="banner hidden"></div>

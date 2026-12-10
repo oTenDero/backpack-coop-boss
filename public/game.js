@@ -3,7 +3,9 @@
     RARITY_DEFS,
     KEYWORD_STYLES,
     getShopRarityOdds,
-    computeLowHpVignetteParams
+    computeLowHpVignetteParams,
+    summarizeItemPool,
+    filterCompendiumItems
   } = window.GameRules;
   const { AudioMixLimiter } = window.AudioLimiter;
   const {
@@ -842,12 +844,12 @@
     document.getElementById('hud-gold').textContent = gameState.gold;
 
     if (gameState.paused) {
-      btnPause.textContent = '▶️ 繼續 (Space)';
+      btnPause.textContent = '▶️ 繼續';
       btnPause.classList.add('paused');
       pauseBadgeEl.classList.remove('hidden');
       pauseBadgeEl.textContent = `⏸️ ${gameState.pausedBy || '玩家'} 暫停了戰鬥 — 可自由買商店、擺放與調整陣型（Space 繼續）`;
     } else {
-      btnPause.textContent = '⏸️ 暫停 (Space)';
+      btnPause.textContent = '⏸️ 暫停';
       btnPause.classList.remove('paused');
       pauseBadgeEl.classList.add('hidden');
     }
@@ -1174,11 +1176,207 @@
     }
   });
 
+  // === 315 件神兵道具圖鑑（隨時可查） ===
+  const compendiumModalEl = document.getElementById('compendium-modal');
+  const compendiumBackdropEl = document.getElementById('compendium-backdrop');
+  const compendiumPoolStatsEl = document.getElementById('compendium-pool-stats');
+  const compendiumPoolTabsEl = document.getElementById('compendium-pool-tabs');
+  const compendiumRarityTabsEl = document.getElementById('compendium-rarity-tabs');
+  const compendiumTypeSelectEl = document.getElementById('compendium-type-select');
+  const compendiumCoopToggleEl = document.getElementById('compendium-coop-toggle');
+  const compendiumSearchEl = document.getElementById('compendium-search');
+  const compendiumResultCountEl = document.getElementById('compendium-result-count');
+  const compendiumGridEl = document.getElementById('compendium-grid');
+  const btnCloseCompendium = document.getElementById('btn-close-compendium');
+  const compendiumTriggers = [
+    document.getElementById('btn-open-compendium-login'),
+    document.getElementById('btn-open-compendium-lobby'),
+    document.getElementById('btn-open-compendium-hud')
+  ].filter(Boolean);
+
+  const poolSummary = summarizeItemPool(ITEM_DEFS);
+  const compendiumState = {
+    open: false,
+    pool: 'all',
+    rarity: 'all',
+    type: 'all',
+    coopOnly: false,
+    query: ''
+  };
+
+  function initCompendiumTabs() {
+    if (!compendiumPoolTabsEl) return;
+    const tabs = [
+      { id: 'all', label: `全部神兵 (${poolSummary.overall.total})` },
+      ...Object.values(CLASSES).map((c) => ({
+        id: c.id,
+        label: `${c.icon} ${c.name} (${(poolSummary.byPool[c.id] || {}).total || 0})`
+      })),
+      { id: 'shared', label: `🌐 全職業共用 (${(poolSummary.byPool.shared || {}).total || 0})` }
+    ];
+    compendiumPoolTabsEl.innerHTML = tabs
+      .map((t) => `<button type="button" class="pool-tab-btn ${t.id === compendiumState.pool ? 'active' : ''}" data-pool="${t.id}" role="tab">${t.label}</button>`)
+      .join('');
+    compendiumPoolTabsEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.pool-tab-btn');
+      if (!btn) return;
+      compendiumState.pool = btn.dataset.pool;
+      for (const el of compendiumPoolTabsEl.querySelectorAll('.pool-tab-btn')) {
+        el.classList.toggle('active', el.dataset.pool === compendiumState.pool);
+      }
+      renderCompendium();
+    });
+  }
+
+  function renderCompendium() {
+    if (!compendiumGridEl) return;
+    const stats = compendiumState.pool === 'all'
+      ? poolSummary.overall
+      : (poolSummary.byPool[compendiumState.pool] || poolSummary.overall);
+    const poolTitle = compendiumState.pool === 'all'
+      ? '全遊戲總計'
+      : compendiumState.pool === 'shared'
+        ? '全職業共用池'
+        : `${CLASSES[compendiumState.pool].name}專屬池`;
+
+    if (compendiumPoolStatsEl) {
+      compendiumPoolStatsEl.textContent =
+        `${poolTitle} ${stats.total} 件 · 普通 ${stats.common} / 稀有 ${stats.rare} / 史詩 ${stats.epic} / 傳說 ${stats.legendary} · 武器 ${stats.weapons} · 團隊連攜 ${stats.coop}`;
+    }
+
+    const filtered = filterCompendiumItems(ITEM_DEFS, compendiumState);
+    if (compendiumResultCountEl) {
+      compendiumResultCountEl.textContent = `顯示 ${filtered.length} / ${poolSummary.overall.total} 件`;
+    }
+
+    compendiumGridEl.innerHTML = '';
+    if (filtered.length === 0) {
+      compendiumGridEl.innerHTML = '<div class="compendium-empty">找不到符合條件的裝備，試著放寬篩選或清除搜尋字詞。</div>';
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const def of filtered) {
+      const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
+      const spriteUrl = getItemSpriteDataUrl(def.key);
+      const card = document.createElement('div');
+      card.className = `comp-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''}`;
+      card.dataset.itemKey = def.key;
+
+      const metaParts = [
+        def.isShared ? '全職業共用' : (CLASSES[def.cls] ? CLASSES[def.cls].name : def.cls),
+        `${def.typeIcon || ''} ${def.typeName || def.type}`,
+        rDef.name,
+        def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動光環'
+      ];
+      if (def.staminaCost > 0) metaParts.push(`耗體 ${def.staminaCost}`);
+
+      const coopHtml = def.coopSynergy
+        ? `<div class="comp-card-coop"><strong>✨ ${escapeHtml(def.coopSynergy.label)}：</strong>${highlightKeywordsHtml(def.coopSynergy.summary)}</div>`
+        : '';
+
+      card.innerHTML = `
+        <div class="comp-card-left">
+          <img class="comp-card-img" src="${spriteUrl}" alt="${escapeHtml(def.name)}" loading="lazy" referrerpolicy="no-referrer" />
+          ${buildMiniShapeHtml(def)}
+        </div>
+        <div class="comp-card-body">
+          <div class="comp-card-head">
+            <div class="comp-card-title" style="color:${rDef.color}">
+              <span>${escapeHtml(def.name)}</span>
+              ${def.coopSynergy ? '<span class="coop-card-tag">[團隊連攜]</span>' : ''}
+            </div>
+            <span class="comp-card-cost">${def.cost}💰</span>
+          </div>
+          <div class="comp-card-meta">${metaParts.join(' · ')}</div>
+          <div class="comp-card-desc">${highlightKeywordsHtml(def.desc)}</div>
+          ${coopHtml}
+        </div>
+      `;
+      attachSafeImgFallback(card.querySelector('.comp-card-img'), buildItemSvgDataUrl(def));
+      frag.appendChild(card);
+    }
+    compendiumGridEl.appendChild(frag);
+  }
+
+  function openCompendium(defaultPool = null) {
+    if (!compendiumModalEl) return;
+    if (defaultPool) {
+      compendiumState.pool = defaultPool;
+      for (const el of compendiumPoolTabsEl.querySelectorAll('.pool-tab-btn')) {
+        el.classList.toggle('active', el.dataset.pool === compendiumState.pool);
+      }
+    }
+    compendiumState.open = true;
+    compendiumModalEl.classList.remove('hidden');
+    hideTooltip();
+    renderCompendium();
+  }
+
+  function closeCompendium() {
+    if (!compendiumModalEl) return;
+    compendiumState.open = false;
+    compendiumModalEl.classList.add('hidden');
+  }
+
+  initCompendiumTabs();
+  for (const btn of compendiumTriggers) {
+    btn.addEventListener('click', () => {
+      const preferredPool = meState && meState.classId && gameState && gameState.status !== 'login'
+        ? meState.classId
+        : 'all';
+      openCompendium(preferredPool);
+    });
+  }
+  if (btnCloseCompendium) btnCloseCompendium.addEventListener('click', closeCompendium);
+  if (compendiumBackdropEl) compendiumBackdropEl.addEventListener('click', closeCompendium);
+  if (compendiumRarityTabsEl) {
+    compendiumRarityTabsEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      compendiumState.rarity = btn.dataset.rarity;
+      for (const el of compendiumRarityTabsEl.querySelectorAll('.seg-btn')) {
+        el.classList.toggle('active', el.dataset.rarity === compendiumState.rarity);
+      }
+      renderCompendium();
+    });
+  }
+  if (compendiumTypeSelectEl) {
+    compendiumTypeSelectEl.addEventListener('change', () => {
+      compendiumState.type = compendiumTypeSelectEl.value;
+      renderCompendium();
+    });
+  }
+  if (compendiumCoopToggleEl) {
+    compendiumCoopToggleEl.addEventListener('click', () => {
+      compendiumState.coopOnly = !compendiumState.coopOnly;
+      compendiumCoopToggleEl.classList.toggle('active', compendiumState.coopOnly);
+      renderCompendium();
+    });
+  }
+  if (compendiumSearchEl) {
+    compendiumSearchEl.addEventListener('input', () => {
+      compendiumState.query = compendiumSearchEl.value;
+      renderCompendium();
+    });
+  }
+
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && compendiumState.open) {
+      e.preventDefault();
+      closeCompendium();
+      return;
+    }
     if (drag && (e.key === 'r' || e.key === 'R')) {
       e.preventDefault();
       drag.rotation = (drag.rotation + 1) % 4;
-    } else if (e.code === 'Space' && gameState && gameState.status === 'playing' && document.activeElement.tagName !== 'INPUT') {
+    } else if (
+      e.code === 'Space' &&
+      !compendiumState.open &&
+      gameState &&
+      gameState.status === 'playing' &&
+      document.activeElement.tagName !== 'INPUT'
+    ) {
       e.preventDefault();
       sendMsg({ type: 'toggle_pause' });
     }

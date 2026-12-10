@@ -209,3 +209,25 @@ test('Phase 3 computeChibiAnimPose transitions cleanly across idle, charge, atta
   assert.equal(panting.slashAlpha, 0);
 });
 
+test('Compendium summarizeItemPool and filterCompendiumItems accurately count and filter all 315 items', () => {
+  const { summarizeItemPool, filterCompendiumItems } = require('./gameRules');
+  const summary = summarizeItemPool(ITEM_DEFS);
+
+  assert.equal(summary.overall.total, 315);
+  assert.equal(summary.overall.common, 110);
+  assert.equal(summary.overall.rare, 85);
+  assert.equal(summary.overall.epic, 60);
+  assert.equal(summary.overall.legendary, 60);
+  assert.equal(summary.overall.coop, 17);
+  assert.equal(summary.byPool.shared.total, 40);
+  assert.equal(summary.byPool.alchemist.total, 55);
+
+  assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'all' }).length, 315);
+  assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'shared', rarity: 'legendary' }).length, 10);
+  assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'berserker', type: 'weapon' }).length, 8);
+  assert.equal(filterCompendiumItems(ITEM_DEFS, { coopOnly: true }).length, 17);
+  const leekMatches = filterCompendiumItems(ITEM_DEFS, { query: '大蔥' });
+  assert.ok(leekMatches.some((it) => it.key === 'sh_c01' && it.name === '蒼音大蔥'));
+});
+
+
