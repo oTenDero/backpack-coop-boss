@@ -397,6 +397,56 @@
     };
   }
 
+  // ==================== 正負面狀態層數上限配置 ====================
+  // 原則：僅鎖定會破壞冷卻/暴擊/攻擊歸零等底層機制的狀態；
+  // 純數值成長、持續傷害（DoT）與團隊連攜燃料（如回生/腐化/戰意/流血/破甲等）全面解除上限（null = 無上限）。
+  const STATUS_STACK_CAPS = {
+    // 團隊正面 (Buff)
+    haste: 50,       // +2%/層冷卻加速，鎖 50 層 (+100%) 避免整版無 CD 卡頓
+    focus: 35,       // +3%/層暴擊率（85% 暴擊上限），鎖 35 層留衰減緩衝
+    might: null,     // 無上限
+    thorns: null,    // 無上限
+    fortify: null,   // 無上限
+    empower: null,   // 無上限
+    resonance: null, // 無上限
+    revive: null,    // 無上限（解放【回生】與【血蝕反應】輸出上限）
+    // Boss 負面 (Debuff)
+    weaken: 40,      // -1.5%/層 Boss 攻擊力（最多降攻 55%），鎖 40 層避免 Boss 變 0 傷
+    bleed: null,     // 無上限
+    corrupt: null,   // 無上限（解放毒傷與【血蝕反應】成長）
+    scorch: null,    // 無上限
+    mark: null,      // 無上限
+    vulnerable: null // 無上限（Boss 具週期性覇體淨化反制）
+  };
+
+  function getStatusStackCap(statusId) {
+    if (!statusId || !Object.prototype.hasOwnProperty.call(STATUS_STACK_CAPS, statusId)) {
+      return null;
+    }
+    return STATUS_STACK_CAPS[statusId];
+  }
+
+  function applyStatusStackDelta(statusId, currentStacks = 0, deltaStacks = 0) {
+    const cur = Math.max(0, Math.floor(Number(currentStacks) || 0));
+    const delta = Math.floor(Number(deltaStacks) || 0);
+    const next = Math.max(0, cur + delta);
+    const cap = getStatusStackCap(statusId);
+    return cap !== null ? Math.min(cap, next) : next;
+  }
+
+  /**
+   * 計算【腐化】層數對【血蝕反應】的增幅倍率（解除原本 19 層 2.5 倍的硬上限）：
+   * - 前 25 層：每層 +8%（最多 +200%）
+   * - 25 層以上：每層持續 +4% 無上限，讓高疊層煉金／回生流在後期與無盡關卡能打出高爆發
+   */
+  function computeBloodErosionCorruptScale(corruptStacks) {
+    const corr = Math.max(0, Number(corruptStacks) || 0);
+    if (corr <= 0) return 1;
+    const basePart = Math.min(25, corr) * 0.08;
+    const extraPart = Math.max(0, corr - 25) * 0.04;
+    return Number((1 + basePart + extraPart).toFixed(4));
+  }
+
   /**
    * 團隊連攜計算：回生 × 腐化 -> 【血蝕反應】
    * 將全隊回生/治療量的 convertRatio（預設 50%，可被團隊連攜道具增幅）轉化為無視護甲的血蝕傷害
@@ -406,7 +456,7 @@
     const corr = Math.max(0, Number(corruptStacks) || 0);
     if (heal <= 0 || corr <= 0) return 0;
     const ratio = clamp(Number(convertRatio) || 0.5, 0.25, 1.25);
-    const corrScale = 1 + Math.min(1.5, corr * 0.08);
+    const corrScale = computeBloodErosionCorruptScale(corr);
     const allyScale = 1 + Math.max(0, allyClassBonus);
     return Math.max(1, Math.round(heal * ratio * corrScale * allyScale));
   }
@@ -853,6 +903,10 @@
       enableBoardStickers: level >= 30,
       enableDomPops: level >= 50,
       enableTriggerAnim: level >= 30,
+      enableCallouts: level >= 30,
+      enablePlacementJuice: level >= 30,
+      maxProjectiles: level === 0 ? 0 : Math.max(3, Math.round(14 * ratio)),
+      maxCoins: level === 0 ? 0 : Math.max(4, Math.round(12 * ratio)),
       bossPortraitFps: level === 0 ? 6 : level <= 30 ? 12 : 24
     };
   }
@@ -1067,6 +1121,88 @@
     };
   }
 
+  /**
+   * 命運大輪盤目標篩選：排除已鎖定保護（chaosLocked === true）的裝備
+   */
+  function pickChaosRouletteTarget(boardItems, rng = Math.random) {
+    const list = Array.isArray(boardItems) ? boardItems : [];
+    const eligible = list.filter((it) => it && !it.chaosLocked);
+    const lockedCount = list.length - eligible.length;
+    if (eligible.length === 0) {
+      return { target: null, eligibleCount: 0, lockedCount };
+    }
+    const idx = Math.floor(rng() * eligible.length);
+    return {
+      target: eligible[Math.min(eligible.length - 1, Math.max(0, idx))],
+      eligibleCount: eligible.length,
+      lockedCount
+    };
+  }
+
+  /**
+   * 商店刷新合併：保留尚未購買且玩家已凍結（locked: true）的商品格
+   */
+  function mergeShopWithFrozenSlots(currentShop, freshShop) {
+    const cur = Array.isArray(currentShop) ? currentShop : [];
+    const fresh = Array.isArray(freshShop) ? freshShop : [];
+    return fresh.map((slot, idx) => {
+      const prev = cur[idx];
+      if (prev && prev.locked && !prev.bought) {
+        return { ...prev, locked: true };
+      }
+      return { ...slot, locked: false };
+    });
+  }
+
+  // 隊友一鍵應援／吹捧反應白名單（輕量回饋、不洗聊天室）
+  const CHEER_REACTIONS = {
+    '666':   { id: '666',   icon: '👏', label: '666',     color: '#fde047' },
+    fire:    { id: 'fire',  icon: '🔥', label: '太神啦',  color: '#fb923c' },
+    heart:   { id: 'heart', icon: '💖', label: '感謝Carry', color: '#f472b6' },
+    lul:     { id: 'lul',   icon: '😂', label: '笑死',    color: '#38bdf8' }
+  };
+
+  /**
+   * 產生過關／團滅時的趣味 MVP 稱號列表（最多 3 個不重複焦點）
+   */
+  function buildStageMvpAwards(playerStatsList) {
+    const list = Array.isArray(playerStatsList) ? playerStatsList.filter(Boolean) : [];
+    if (list.length === 0) return [];
+    const awards = [];
+
+    const byDmg = [...list].sort((a, b) => (b.totalDamage || 0) - (a.totalDamage || 0));
+    if (byDmg[0] && (byDmg[0].totalDamage || 0) > 0) {
+      awards.push({
+        badge: '👑 輸出王',
+        playerName: byDmg[0].name,
+        detail: `${Math.round(byDmg[0].totalDamage).toLocaleString()} 傷害${byDmg[0].sharePct ? ` (${byDmg[0].sharePct}%)` : ''}`,
+        color: '#fb923c'
+      });
+    }
+
+    const byShield = [...list].sort((a, b) => (b.totalShield || 0) - (a.totalShield || 0));
+    if (byShield[0] && (byShield[0].totalShield || 0) >= 30) {
+      awards.push({
+        badge: '🛡️ 移動長城',
+        playerName: byShield[0].name,
+        detail: `提供 ${Math.round(byShield[0].totalShield).toLocaleString()} 護盾`,
+        color: '#60a5fa'
+      });
+    }
+
+    const byHeal = [...list].sort((a, b) => (b.totalHeal || 0) - (a.totalHeal || 0));
+    if (byHeal[0] && (byHeal[0].totalHeal || 0) >= 30) {
+      awards.push({
+        badge: '💚 救命恩人',
+        playerName: byHeal[0].name,
+        detail: `治療 ${Math.round(byHeal[0].totalHeal).toLocaleString()} HP`,
+        color: '#4ade80'
+      });
+    }
+
+    return awards.slice(0, 3);
+  }
+
   return {
     RARITY_ORDER,
     RARITY_DEFS,
@@ -1082,8 +1218,10 @@
     COMBAT_BALANCE_CONFIG,
     STAGE_TRANSITION_CONFIG,
     VFX_LEVELS,
+    STATUS_STACK_CAPS,
     CHAOS_DUST_CONFIG,
     CHAOS_MUTATIONS,
+    CHEER_REACTIONS,
     classifyItemRarity,
     getShopRarityOdds,
     pickRarityByOdds,
@@ -1092,6 +1230,9 @@
     computeWeaponBaseStaminaCost,
     computeWeaponOverloadMultiplier,
     evaluateBoardStaminaProfile,
+    getStatusStackCap,
+    applyStatusStackDelta,
+    computeBloodErosionCorruptScale,
     computeBloodErosionDamage,
     computeShieldDetonationDamage,
     computeLowHpVignetteParams,
@@ -1111,6 +1252,9 @@
     getVfxProfile,
     buildDamageFormulaBreakdown,
     clampChaosDust,
-    rollChaosMutation
+    rollChaosMutation,
+    pickChaosRouletteTarget,
+    mergeShopWithFrozenSlots,
+    buildStageMvpAwards
   };
 });

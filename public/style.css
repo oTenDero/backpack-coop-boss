@@ -3236,5 +3236,269 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   }
 }
 
+/* ============================================================
+   零卡頓高回饋特效：Boss 受擊震閃與紅影條、全螢幕輕量投射/金幣畫布、
+   BREAK/K.O. 大字與 MVP、隊友高光吹捧條、商品凍結鎖與快速鎖定列
+   ============================================================ */
+.fx-overlay-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 1120;
+}
+
+.boss-hp-ghost {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  background: linear-gradient(90deg, #fef08a, #fb923c);
+  opacity: 0.72;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.boss-portrait.boss-hit-jolt {
+  animation: bossPortraitJolt 0.13s ease-out;
+}
+@keyframes bossPortraitJolt {
+  0% { transform: scale(1.06) translate(3px, -2px); filter: brightness(1.55) saturate(1.25); }
+  50% { transform: scale(0.97) translate(-3px, 1px); filter: brightness(1.25); }
+  100% { transform: scale(1) translate(0, 0); filter: brightness(1); }
+}
+
+.shop-gold-pill.gold-pop {
+  animation: goldPillPop 0.32s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+@keyframes goldPillPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.16); box-shadow: 0 0 18px rgba(250, 204, 21, 0.72); }
+  100% { transform: scale(1); }
+}
+
+/* 商店單格凍結鎖按鈕（保留想買的傳說／史詩，15s 自動刷新不洗掉） */
+.item-card {
+  position: relative;
+}
+.item-card.is-shop-locked {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45), inset 0 0 18px rgba(56, 189, 248, 0.16);
+}
+.item-card.rare-pull-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 20%, rgba(254, 240, 138, 0.45) 50%, transparent 80%);
+  animation: rarePullSheen 0.65s ease-out forwards;
+}
+@keyframes rarePullSheen {
+  from { transform: translateX(-85%); opacity: 0.95; }
+  to { transform: translateX(85%); opacity: 0; }
+}
+.item-price-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.btn-shop-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  background: rgba(15, 23, 42, 0.85);
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: border-color 0.14s, color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+.btn-shop-lock:hover {
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+.btn-shop-lock.locked {
+  background: rgba(2, 132, 199, 0.82);
+  border-color: #7dd3fc;
+  color: #ffffff;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.58);
+}
+
+/* 棋盤裝備快速鎖定列（手機單點或電腦點擊裝備後一鍵鎖定防星塵突變） */
+.board-quick-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(9, 14, 28, 0.94);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+  font-size: 12px;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+.bqb-btn {
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(120, 53, 15, 0.48);
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.bqb-btn.locked {
+  background: rgba(30, 58, 138, 0.6);
+  border-color: #60a5fa;
+  color: #dbeafe;
+}
+.bqb-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+}
+
+/* BREAK!! / INTERRUPT!! / BOSS K.O.!! 帥氣擊破彈出層 + MVP 頒獎條 */
+.impact-callout {
+  position: fixed;
+  left: 50%;
+  top: 26%;
+  transform: translate(-50%, -50%);
+  z-index: 1240;
+  pointer-events: none;
+  text-align: center;
+  padding: 14px 28px;
+  border-radius: 16px;
+  background: radial-gradient(circle at center, rgba(15, 23, 42, 0.95), rgba(9, 13, 26, 0.88));
+  border: 2px solid #facc15;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.72), 0 0 28px rgba(250, 204, 21, 0.35);
+  animation: impactCalloutPop 0.36s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+.impact-callout.kind-shield_break { border-color: #c084fc; }
+.impact-callout.kind-interrupt { border-color: #38bdf8; }
+.impact-callout.kind-ko { border-color: #facc15; }
+.impact-callout-title {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  background: linear-gradient(180deg, #ffffff 0%, #fde047 65%, #f97316 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  line-height: 1.1;
+}
+.impact-callout-sub {
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+.impact-mvp-row {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.impact-mvp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+@keyframes impactCalloutPop {
+  0% { opacity: 0; transform: translate(-50%, -46%) scale(0.72); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* 隊友高光微播報＋一鍵 666 應援吹捧條 */
+.highlight-cheer-bar {
+  position: fixed;
+  top: 104px;
+  right: 16px;
+  z-index: 1220;
+  max-width: min(390px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(11, 17, 32, 0.94);
+  border: 1px solid rgba(251, 146, 60, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  animation: highlightSlideIn 0.25s ease-out;
+}
+.highlight-cheer-bar.tone-blessed { border-color: rgba(192, 132, 252, 0.72); }
+.highlight-cheer-bar.tone-cursed { border-color: rgba(148, 163, 184, 0.65); }
+.highlight-cheer-text {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.35;
+}
+.highlight-cheer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.btn-cheer-react {
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  background: rgba(30, 41, 59, 0.92);
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.1s, background 0.15s;
+}
+.btn-cheer-react:hover {
+  background: rgba(250, 204, 21, 0.2);
+  transform: translateY(-1px);
+}
+@keyframes highlightSlideIn {
+  from { opacity: 0; transform: translateX(26px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.screen-dmg-pop.cheer-pop {
+  font-size: 15px;
+  font-weight: 900;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid currentColor;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+
 
 

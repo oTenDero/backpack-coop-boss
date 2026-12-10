@@ -42,9 +42,12 @@ const {
   COMBAT_BALANCE_CONFIG,
   CHAOS_DUST_CONFIG,
   CHAOS_MUTATIONS,
+  CHEER_REACTIONS,
   getShopRarityOdds,
   rollShopWithClassWeights,
   evaluateBoardStaminaProfile,
+  applyStatusStackDelta,
+  computeBloodErosionCorruptScale,
   computeBloodErosionDamage,
   computeShieldDetonationDamage,
   getPersonalStartGold,
@@ -57,7 +60,10 @@ const {
   computeStageEntryProtection,
   buildDamageFormulaBreakdown,
   clampChaosDust,
-  rollChaosMutation
+  rollChaosMutation,
+  pickChaosRouletteTarget,
+  mergeShopWithFrozenSlots,
+  buildStageMvpAwards
 } = require('./shared/gameRules');
 const {
   BASE_STAGE_COUNT,
@@ -386,11 +392,52 @@ function createRoom(code) {
     combatLogs: [],
     pendingCombatLogs: [],
     pendingEvents: [],
+    lastHighlightTime: -99,
+    maxSingleHit: 90,
     chatHistory: [],
     chatLimiter: createChatRateLimiter()
   };
   refreshStaminaProfile(room);
   return room;
+}
+
+function emitRoomHighlight(room, actorName, text, tone = 'crit', force = false) {
+  if (!room || !text) return;
+  if (!force && room.elapsedTime - (room.lastHighlightTime || -99) < 6.0) return;
+  room.lastHighlightTime = room.elapsedTime;
+  room.pendingEvents.push({
+    type: 'highlight',
+    id: genId(),
+    actorName: actorName || '隊友',
+    text,
+    tone
+  });
+}
+
+function countItemLinks(room, itemId) {
+  if (!room || !itemId || !Array.isArray(room.links)) return 0;
+  let c = 0;
+  for (const lk of room.links) {
+    if (lk.fromId === itemId || lk.toId === itemId) c += 1;
+  }
+  return c;
+}
+
+function emitVictoryCelebration(room) {
+  const m = getLiveMetrics(room);
+  const awards = buildStageMvpAwards(m.byPlayer);
+  room.pendingEvents.push({
+    type: 'break_callout',
+    kind: 'ko',
+    title: '⚔️ BOSS K.O.!!',
+    sub: buildVictoryBannerText(room.boss),
+    coins: 14,
+    awards
+  });
+  room.pendingEvents.push({
+    type: 'banner',
+    text: buildVictoryBannerText(room.boss)
+  });
 }
 
 function broadcastChatMessage(room, chatMessage) {
@@ -474,14 +521,13 @@ function grantPersonalGoldToAll(room, amount) {
 function addTeamBuff(room, id, stacks) {
   if (!id || !stacks || stacks <= 0) return;
   if (room.teamBuffs[id] === undefined) room.teamBuffs[id] = 0;
-  room.teamBuffs[id] = Math.min(50, room.teamBuffs[id] + stacks);
+  room.teamBuffs[id] = applyStatusStackDelta(id, room.teamBuffs[id], stacks);
 }
 
 function addBossDebuff(room, id, stacks) {
   if (!id || !stacks || stacks <= 0) return;
   if (room.bossDebuffs[id] === undefined) room.bossDebuffs[id] = 0;
-  const cap = id === 'vulnerable' ? 50 : id === 'weaken' ? 35 : 99;
-  room.bossDebuffs[id] = Math.min(cap, room.bossDebuffs[id] + stacks);
+  room.bossDebuffs[id] = applyStatusStackDelta(id, room.bossDebuffs[id], stacks);
 }
 
 function cleanseBossDebuffs(room, ratio, reasonText) {
@@ -511,6 +557,8 @@ function startBattle(room, stageNum = room.selectedStage) {
   room.links = [];
   room.chaosDust = CHAOS_DUST_CONFIG.initial;
   room.lastCoopDustTime = -999;
+  room.lastHighlightTime = -99;
+  room.maxSingleHit = 90;
   room.elapsedTime = 0;
   room.dotTimer = 0;
   room.decayTimer = 0;
@@ -628,6 +676,13 @@ function dealDirectDamageToBoss(room, amount) {
       room.boss.stunTimer = Math.max(room.boss.stunTimer, 1.5);
       const gained = grantChaosDust(room, CHAOS_DUST_CONFIG.gainOnPhaseBreak, '擊破 Boss 階段護盾');
       room.pendingEvents.push({
+        type: 'break_callout',
+        kind: 'shield_break',
+        title: '💥 SHIELD BREAK!!',
+        sub: gained ? '擊破階段護盾！全隊 +1 混沌星塵✨' : '擊破階段護盾！Boss 暈眩 1.5s',
+        coins: 8
+      });
+      room.pendingEvents.push({
         type: 'banner',
         text: gained
           ? '💥 擊破 Boss 階段護盾！團隊獲得 +1 混沌星塵✨！'
@@ -660,6 +715,11 @@ function dealDirectDamageToBoss(room, amount) {
     const reward = getBossMilestonePersonalGold(room.boss.stage);
     grantPersonalGoldToAll(room, reward);
     room.pendingEvents.push({
+      type: 'gold_fountain',
+      amount: reward,
+      coins: Math.min(10, Math.max(5, reward + 3))
+    });
+    room.pendingEvents.push({
       type: 'toast',
       text: `💰 Boss 血量跌破 ${milestonePct}%！每位玩家各自獲得 +${reward} 個人金幣！`
     });
@@ -686,6 +746,15 @@ function dealDirectDamageToBoss(room, amount) {
       room.boss.stunTimer = 2.5;
       grantPersonalGoldToAll(room, PERSONAL_GOLD_CONFIG.chargeInterruptBonus);
       const gained = grantChaosDust(room, CHAOS_DUST_CONFIG.gainOnPhaseBreak, '打斷 Boss 蓄力護盾');
+      room.pendingEvents.push({
+        type: 'break_callout',
+        kind: 'interrupt',
+        title: '⚡ INTERRUPT!!',
+        sub: gained
+          ? `打斷蓄力！每人 +${PERSONAL_GOLD_CONFIG.chargeInterruptBonus}💰 · +1 星塵✨`
+          : `打斷蓄力！每人 +${PERSONAL_GOLD_CONFIG.chargeInterruptBonus}💰`,
+        coins: 10
+      });
       room.pendingEvents.push({
         type: 'banner',
         text: gained
@@ -1059,12 +1128,16 @@ function getLiveMetrics(room) {
     const recDmg = recentByPlayer.get(p.id) || 0;
     const tot = room.metrics.playerTotals.get(p.id);
     const pTotalDmg = tot ? Math.round(tot.totalDamage) : 0;
+    const pTotalHeal = tot ? Math.round(tot.totalHeal) : 0;
+    const pTotalShield = tot ? Math.round(tot.totalShield) : 0;
     byPlayer.push({
       id: p.id,
       name: p.name,
       classId: p.classId,
       dps: Number((recDmg / windowSec).toFixed(1)),
       totalDamage: pTotalDmg,
+      totalHeal: pTotalHeal,
+      totalShield: pTotalShield,
       sharePct: room.metrics.totalDamage > 0 ? Math.min(100, Math.round((pTotalDmg / totalAll) * 100)) : 0
     });
   }
@@ -1103,9 +1176,9 @@ function tickRoom(room) {
       room.shopAutoRefreshTimer = SHOP_AUTO_REFRESH_SEC;
       const bossHpPctNow = getBossHpPercent(room);
       for (const p of room.players.values()) {
-        p.shop = rollShopForClass(p.classId, bossHpPctNow);
+        p.shop = mergeShopWithFrozenSlots(p.shop, rollShopForClass(p.classId, bossHpPctNow));
       }
-      room.pendingEvents.push({ type: 'shop_auto_refresh', text: '🔄 個人商店已自動免費刷新！' });
+      room.pendingEvents.push({ type: 'shop_auto_refresh', text: '🔄 個人商店已自動免費刷新！（已鎖住商品保留）' });
     }
 
     // 2. 每 1.0 秒結算 Boss 持續傷害（流血、腐化、熾灼）與全隊【回生】+【血蝕反應】
@@ -1147,7 +1220,7 @@ function tickRoom(room) {
           if (erosionDmg > 0) {
             dealDirectDamageToBoss(room, erosionDmg);
             room.metrics.recentLog.push({ t: room.elapsedTime, dmg: erosionDmg, heal: 0, shield: 0 });
-            const corrScale = 1 + Math.min(1.5, bd.corrupt * 0.08);
+            const corrScale = computeBloodErosionCorruptScale(bd.corrupt);
             const allyScale = 1 + Math.max(0, div.allyBonus);
             pushCombatLog(room, {
               kind: 'coop',
@@ -1532,6 +1605,15 @@ function tickRoom(room) {
             summary: `${item.ownerName} 的【${def.name}】${tag ? ` ${tag}` : ''} 造成 ${dmg} 傷害`,
             formula
           });
+          if (dmg >= Math.max(115, Math.round((room.maxSingleHit || 90) * 1.18))) {
+            room.maxSingleHit = dmg;
+            emitRoomHighlight(
+              room,
+              item.ownerName,
+              `🔥 ${item.ownerName} 的【${def.name}】轟出全場新高 ${dmg.toLocaleString()} ${isCrit ? '暴擊' : '巨傷'}！`,
+              isCrit ? 'crit' : 'burst'
+            );
+          }
         }
 
         room.pendingEvents.push({
@@ -1548,10 +1630,7 @@ function tickRoom(room) {
 
         if (room.boss.hp <= 0) {
           room.status = 'victory';
-          room.pendingEvents.push({
-            type: 'banner',
-            text: buildVictoryBannerText(room.boss)
-          });
+          emitVictoryCelebration(room);
           break;
         }
       }
@@ -1560,10 +1639,7 @@ function tickRoom(room) {
     // 9. 檢查是否因 DoT / 反傷 / 血蝕擊殺 Boss
     if (room.status === 'playing' && room.boss.hp <= 0) {
       room.status = 'victory';
-      room.pendingEvents.push({
-        type: 'banner',
-        text: buildVictoryBannerText(room.boss)
-      });
+      emitVictoryCelebration(room);
     }
 
     // 10. Boss 攻擊與蓄力（嚴禁任何破壞/打亂棋盤的技能）
@@ -1708,8 +1784,10 @@ function tickRoom(room) {
       x: it.x,
       y: it.y,
       rotation: it.rotation,
+      ownerId: it.ownerId,
       ownerName: it.ownerName,
       ownerClassId: it.ownerClassId,
+      chaosLocked: Boolean(it.chaosLocked),
       removeLockRemaining: Number(it.removeLockRemaining.toFixed(2)),
       cdElapsed: Number(it.cdElapsed.toFixed(2)),
       effectiveCooldown: Number((it.effectiveCooldown || ITEM_DEFS[it.key].cooldown).toFixed(2)),
@@ -1950,9 +2028,51 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'cheer_reaction') {
+      const def = CHEER_REACTIONS[String(msg.kind || '')];
+      if (!def) return;
+      const nowMs = Date.now();
+      if (nowMs - (currentPlayer.lastCheerAt || 0) < 1200) return;
+      currentPlayer.lastCheerAt = nowMs;
+      currentRoom.pendingEvents.push({
+        type: 'cheer_burst',
+        senderName: currentPlayer.name,
+        kind: def.id,
+        icon: def.icon,
+        label: def.label,
+        color: def.color
+      });
+      return;
+    }
+
     if (currentRoom.status !== 'playing') return;
 
     switch (msg.type) {
+      case 'toggle_item_lock': {
+        const item = currentRoom.boardItems.find((it) => it.id === msg.itemId);
+        if (!item) return;
+        if (item.ownerId !== currentPlayer.id) {
+          return sendError('只能鎖定或解鎖自己擺放的裝備！');
+        }
+        item.chaosLocked = !item.chaosLocked;
+        const def = ITEM_DEFS[item.key];
+        currentRoom.pendingEvents.push({
+          type: 'toast',
+          text: item.chaosLocked
+            ? `🔒 ${currentPlayer.name} 鎖定了【${def ? def.name : item.key}】（不受命運大輪盤轉化）`
+            : `🔓 ${currentPlayer.name} 解除了【${def ? def.name : item.key}】的星塵保護鎖`
+        });
+        break;
+      }
+
+      case 'toggle_shop_lock': {
+        const idx = Number(msg.shopIndex);
+        const slot = currentPlayer.shop && currentPlayer.shop[idx];
+        if (!slot || slot.bought) return;
+        slot.locked = !slot.locked;
+        break;
+      }
+
       case 'chaos_roulette': {
         if (currentRoom.chaosDust < CHAOS_DUST_CONFIG.rouletteCost) {
           return sendError(`混沌星塵不足（需要 ${CHAOS_DUST_CONFIG.rouletteCost} 顆，目前 ${currentRoom.chaosDust} 顆）！`);
@@ -1960,8 +2080,12 @@ wss.on('connection', (ws) => {
         if (currentRoom.boardItems.length === 0) {
           return sendError('棋盤上尚未擺放任何道具，無法啟動命運大輪盤！');
         }
+        const pickRes = pickChaosRouletteTarget(currentRoom.boardItems);
+        if (!pickRes.target) {
+          return sendError('棋盤上所有道具皆已🔒鎖定保護！請先解鎖至少 1 件再轉動命運大輪盤。');
+        }
         currentRoom.chaosDust = clampChaosDust(currentRoom.chaosDust - CHAOS_DUST_CONFIG.rouletteCost);
-        const target = currentRoom.boardItems[Math.floor(Math.random() * currentRoom.boardItems.length)];
+        const target = pickRes.target;
         const targetDef = ITEM_DEFS[target.key];
         const mutation = rollChaosMutation(targetDef, Math.random, target.mutation ? target.mutation.id : null);
         target.mutation = mutation;
@@ -1996,13 +2120,27 @@ wss.on('connection', (ws) => {
           wheelSlices,
           landingIndex
         });
+        if (mutation.tier === 'blessed' || mutation.tier === 'cursed') {
+          emitRoomHighlight(
+            currentRoom,
+            currentPlayer.name,
+            mutation.tier === 'blessed'
+              ? `🎰 ${currentPlayer.name} 歐皇附體！【${targetDef ? targetDef.name : target.key}】骰出【${mutation.name}】！`
+              : `💀 ${currentPlayer.name} 輪盤翻車！【${targetDef ? targetDef.name : target.key}】抽到【${mutation.name}】！`,
+            mutation.tier === 'blessed' ? 'blessed' : 'cursed',
+            true
+          );
+        }
         break;
       }
 
       case 'refresh_shop': {
         if (currentPlayer.gold < REFRESH_COST) return sendError('個人金幣不足，無法刷新商店！');
         currentPlayer.gold -= REFRESH_COST;
-        currentPlayer.shop = rollShopForClass(currentPlayer.classId, getBossHpPercent(currentRoom));
+        currentPlayer.shop = mergeShopWithFrozenSlots(
+          currentPlayer.shop,
+          rollShopForClass(currentPlayer.classId, getBossHpPercent(currentRoom))
+        );
         break;
       }
 
@@ -2043,7 +2181,17 @@ wss.on('connection', (ws) => {
         if (currentPlayer.stash.length >= 12) return sendError('個人暫存區已滿（上限 12 件）！');
         currentPlayer.gold -= def.cost;
         slot.bought = true;
-        currentPlayer.stash.push({ id: genId(), key: slot.key, mutation: null });
+        slot.locked = false;
+        currentPlayer.stash.push({ id: genId(), key: slot.key, mutation: null, chaosLocked: false });
+        if (def.rarity === 'epic' || def.rarity === 'legendary') {
+          currentRoom.pendingEvents.push({
+            type: 'rare_pull',
+            playerId: currentPlayer.id,
+            playerName: currentPlayer.name,
+            itemName: def.name,
+            rarity: def.rarity
+          });
+        }
         break;
       }
 
@@ -2059,8 +2207,10 @@ wss.on('connection', (ws) => {
 
         currentPlayer.gold -= def.cost;
         slot.bought = true;
+        slot.locked = false;
+        const newId = genId();
         currentRoom.boardItems.push({
-          id: genId(),
+          id: newId,
           key: slot.key,
           x,
           y,
@@ -2068,6 +2218,7 @@ wss.on('connection', (ws) => {
           ownerId: currentPlayer.id,
           ownerName: currentPlayer.name,
           ownerClassId: currentPlayer.classId,
+          chaosLocked: false,
           removeLockRemaining: REMOVE_LOCK_DURATION,
           cdElapsed: 0,
           effectiveCooldown: def.cooldown,
@@ -2079,6 +2230,15 @@ wss.on('connection', (ws) => {
           adjSummary: { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
         });
         computeAdjacency(currentRoom);
+        currentRoom.pendingEvents.push({
+          type: 'item_placed',
+          itemId: newId,
+          playerId: currentPlayer.id,
+          itemName: def.name,
+          rarity: def.rarity,
+          linksCount: countItemLinks(currentRoom, newId),
+          isBuy: true
+        });
         break;
       }
 
@@ -2093,8 +2253,9 @@ wss.on('connection', (ws) => {
 
         currentPlayer.stash.splice(idx, 1);
         const def = ITEM_DEFS[st.key];
+        const newId = genId();
         currentRoom.boardItems.push({
-          id: genId(),
+          id: newId,
           key: st.key,
           x,
           y,
@@ -2102,6 +2263,7 @@ wss.on('connection', (ws) => {
           ownerId: currentPlayer.id,
           ownerName: currentPlayer.name,
           ownerClassId: currentPlayer.classId,
+          chaosLocked: Boolean(st.chaosLocked),
           removeLockRemaining: REMOVE_LOCK_DURATION,
           cdElapsed: 0,
           effectiveCooldown: def.cooldown,
@@ -2113,6 +2275,15 @@ wss.on('connection', (ws) => {
           adjSummary: { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
         });
         computeAdjacency(currentRoom);
+        currentRoom.pendingEvents.push({
+          type: 'item_placed',
+          itemId: newId,
+          playerId: currentPlayer.id,
+          itemName: def.name,
+          rarity: def.rarity,
+          linksCount: countItemLinks(currentRoom, newId),
+          isBuy: false
+        });
         break;
       }
 
@@ -2129,6 +2300,16 @@ wss.on('connection', (ws) => {
         item.y = y;
         item.rotation = rotation;
         computeAdjacency(currentRoom);
+        const def = ITEM_DEFS[item.key];
+        currentRoom.pendingEvents.push({
+          type: 'item_placed',
+          itemId: item.id,
+          playerId: currentPlayer.id,
+          itemName: def ? def.name : item.key,
+          rarity: def ? def.rarity : 'common',
+          linksCount: countItemLinks(currentRoom, item.id),
+          isBuy: false
+        });
         break;
       }
 
@@ -2141,7 +2322,12 @@ wss.on('connection', (ws) => {
         }
         if (currentPlayer.stash.length >= 12) return sendError('個人暫存區已滿！');
         currentRoom.boardItems.splice(idx, 1);
-        currentPlayer.stash.push({ id: genId(), key: item.key, mutation: item.mutation || null });
+        currentPlayer.stash.push({
+          id: genId(),
+          key: item.key,
+          mutation: item.mutation || null,
+          chaosLocked: Boolean(item.chaosLocked)
+        });
         computeAdjacency(currentRoom);
         break;
       }

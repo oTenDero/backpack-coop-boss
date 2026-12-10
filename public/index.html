@@ -135,6 +135,7 @@
                 <span class="badge phase-badge" id="boss-phase">階段 1</span>
               </div>
               <div class="bar-wrap hp-bar-wrap">
+                <div id="boss-hp-ghost" class="bar-fill boss-hp-ghost"></div>
                 <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
                 <div id="boss-phase-shield-fill" class="bar-fill boss-phase-shield-fill" style="width:0%"></div>
                 <span id="boss-hp-text" class="bar-text">6500 / 6500</span>
@@ -221,12 +222,13 @@
           </div>
           <div class="board-right-meta">
             <span id="toast-msg" class="toast-msg"></span>
-            <span class="board-ctrl-hint">電腦 R/右鍵旋轉 · 手機按住拖曳・另指輕點旋轉</span>
+            <span class="board-ctrl-hint">右鍵/按L鎖定防突變 · 拖曳按R旋轉 · 手機另指旋轉</span>
           </div>
         </div>
         <div class="canvas-wrapper">
           <canvas id="board-canvas"></canvas>
           <div id="board-sticker-layer" class="board-sticker-layer" aria-hidden="true"></div>
+          <div id="board-quick-bar" class="board-quick-bar hidden" role="toolbar" aria-label="裝備快速保護鎖"></div>
           <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（Space 繼續）</div>
         </div>
       </main>
@@ -368,8 +370,11 @@
     </svg>
   </div>
 
-  <!-- 螢幕空間浮動傷害數字層 -->
+  <!-- 螢幕空間浮動傷害數字層與零延遲投射／金幣噴泉畫布 -->
+  <canvas id="fx-overlay-canvas" class="fx-overlay-canvas" aria-hidden="true"></canvas>
   <div id="floating-damage-layer" class="floating-damage-layer" aria-hidden="true"></div>
+  <div id="impact-callout" class="impact-callout hidden" aria-live="polite"></div>
+  <div id="highlight-cheer-bar" class="highlight-cheer-bar hidden" aria-live="polite"></div>
 
   <!-- 315 件神兵道具圖鑑視窗 -->
   <div id="compendium-modal" class="compendium-modal hidden" role="dialog" aria-modal="true" aria-labelledby="compendium-title">

@@ -607,5 +607,140 @@ test('Expanded 19-sticker pack & Auto Board Sticker Director (<= 3 per 10s, min 
   assert.equal(BOARD_STICKER_CONFIG.maxPerWindow, 3);
 });
 
+test('Selective status stack caps: haste/focus/weaken capped; revive/corrupt/DoT/damage statuses uncapped + Blood Erosion scales past 50', () => {
+  const {
+    STATUS_STACK_CAPS,
+    getStatusStackCap,
+    applyStatusStackDelta,
+    computeBloodErosionCorruptScale,
+    computeBloodErosionDamage
+  } = require('./gameRules');
+
+  // Mechanically sensitive statuses stay capped
+  assert.equal(getStatusStackCap('haste'), 50);
+  assert.equal(getStatusStackCap('focus'), 35);
+  assert.equal(getStatusStackCap('weaken'), 40);
+  assert.equal(applyStatusStackDelta('haste', 48, 10), 50);
+  assert.equal(applyStatusStackDelta('focus', 30, 10), 35);
+  assert.equal(applyStatusStackDelta('weaken', 35, 10), 40);
+
+  // Scaling / DoT / fuel buffs & debuffs are uncapped (null) and stack cleanly past 50 and 99
+  for (const id of ['revive', 'might', 'thorns', 'fortify', 'empower', 'resonance', 'bleed', 'corrupt', 'scorch', 'mark', 'vulnerable']) {
+    assert.equal(STATUS_STACK_CAPS[id], null, `${id} should be uncapped`);
+    assert.equal(applyStatusStackDelta(id, 48, 80), 128, `${id} must stack past 50 and 99`);
+    assert.equal(applyStatusStackDelta(id, 128, 172), 300, `${id} must scale freely`);
+  }
+
+  // Blood Erosion corrupt scale continues growing past 19 and 50 stacks instead of freezing at 2.5x
+  const s20 = computeBloodErosionCorruptScale(20);
+  const s50 = computeBloodErosionCorruptScale(50);
+  const s100 = computeBloodErosionCorruptScale(100);
+  assert.ok(s50 > s20, `50 corrupt scale (${s50}) must exceed 20 corrupt scale (${s20})`);
+  assert.ok(s100 > s50, `100 corrupt scale (${s100}) must exceed 50 corrupt scale (${s50})`);
+
+  // High-stack Revive + Corrupt produces strong Blood Erosion damage (not choked by 50 cap or 2.5x ceiling)
+  const oldCappedDmg = computeBloodErosionDamage(50 * 3, 20, 0.5, 0);
+  const highStackDmg = computeBloodErosionDamage(120 * 3, 80, 0.5, 0);
+  assert.ok(highStackDmg > oldCappedDmg * 4, `high-stack Blood Erosion (${highStackDmg}) should scale far beyond old cap (${oldCappedDmg})`);
+});
+
+test('Chaos Roulette lock protection, shop slot freeze merge, Stage MVP awards, cheer reactions, and VFX budgets', () => {
+  const {
+    getVfxProfile,
+    pickChaosRouletteTarget,
+    mergeShopWithFrozenSlots,
+    CHEER_REACTIONS,
+    buildStageMvpAwards
+  } = require('./gameRules');
+
+  // 1. VFX budgets for projectiles, coins, callouts, and placement juice
+  const v100 = getVfxProfile(100);
+  const v50 = getVfxProfile(50);
+  const v30 = getVfxProfile(30);
+  const v0 = getVfxProfile(0);
+  assert.ok(v100.maxProjectiles > v50.maxProjectiles && v50.maxProjectiles > v30.maxProjectiles);
+  assert.equal(v0.maxProjectiles, 0);
+  assert.ok(v100.maxCoins > v50.maxCoins);
+  assert.equal(v0.maxCoins, 0);
+  assert.equal(v100.enableCallouts, true);
+  assert.equal(v30.enableCallouts, true);
+  assert.equal(v0.enableCallouts, false);
+  assert.equal(v100.enablePlacementJuice, true);
+  assert.equal(v0.enablePlacementJuice, false);
+
+  // 2. Chaos Roulette must skip locked items and return null target when all items are locked
+  const emptyRes = pickChaosRouletteTarget([]);
+  assert.equal(emptyRes.target, null);
+  assert.equal(emptyRes.eligibleCount, 0);
+  assert.equal(emptyRes.lockedCount, 0);
+
+  const allLockedRes = pickChaosRouletteTarget([
+    { uid: 'a', chaosLocked: true },
+    { uid: 'b', chaosLocked: true }
+  ]);
+  assert.equal(allLockedRes.target, null, 'all-locked board must yield null target so server rejects without spending Chaos Dust');
+  assert.equal(allLockedRes.eligibleCount, 0);
+  assert.equal(allLockedRes.lockedCount, 2);
+
+  const mixedBoard = [
+    { uid: 'locked1', chaosLocked: true },
+    { uid: 'free1', chaosLocked: false },
+    { uid: 'locked2', chaosLocked: true }
+  ];
+  for (let i = 0; i < 20; i++) {
+    const picked = pickChaosRouletteTarget(mixedBoard, () => i / 20);
+    assert.equal(picked.target.uid, 'free1', 'Chaos Roulette must never pick a chaosLocked item');
+    assert.equal(picked.eligibleCount, 1);
+    assert.equal(picked.lockedCount, 2);
+  }
+
+  // 3. Shop slot freeze preserves unbought locked slots across refresh while replacing unlocked/bought slots
+  const currentShop = [
+    { key: 'sh_c01', bought: false, locked: true },
+    { key: 'sh_c02', bought: false, locked: false },
+    { key: 'sh_c03', bought: true, locked: true },
+    { key: 'sh_c04', bought: false, locked: true }
+  ];
+  const freshShop = [
+    { key: 'b_r01', bought: false },
+    { key: 'b_r02', bought: false },
+    { key: 'b_r03', bought: false },
+    { key: 'b_r04', bought: false }
+  ];
+  const merged = mergeShopWithFrozenSlots(currentShop, freshShop);
+  assert.equal(merged.length, 4);
+  assert.equal(merged[0].key, 'sh_c01');
+  assert.equal(merged[0].locked, true);
+  assert.equal(merged[1].key, 'b_r02');
+  assert.equal(merged[1].locked, false);
+  assert.equal(merged[2].key, 'b_r03', 'bought slot must not stay frozen after refresh');
+  assert.equal(merged[2].locked, false);
+  assert.equal(merged[3].key, 'sh_c04');
+  assert.equal(merged[3].locked, true);
+
+  // 4. Cheer reactions map integrity
+  const cheerList = Object.values(CHEER_REACTIONS);
+  assert.ok(cheerList.length >= 4);
+  for (const r of cheerList) {
+    assert.ok(r.id && r.icon && r.label && r.color);
+  }
+
+  // 5. Stage MVP awards computation
+  const awards = buildStageMvpAwards([
+    { id: 'p1', name: 'Alice', totalDamage: 5200, sharePct: 59, totalShield: 300, totalHeal: 120 },
+    { id: 'p2', name: 'Bob', totalDamage: 2100, sharePct: 24, totalShield: 1400, totalHeal: 40 },
+    { id: 'p3', name: 'Cara', totalDamage: 1500, sharePct: 17, totalShield: 200, totalHeal: 980 }
+  ]);
+  assert.equal(awards.length, 3);
+  assert.equal(awards[0].badge, '👑 輸出王');
+  assert.equal(awards[0].playerName, 'Alice');
+  assert.equal(awards[1].badge, '🛡️ 移動長城');
+  assert.equal(awards[1].playerName, 'Bob');
+  assert.equal(awards[2].badge, '💚 救命恩人');
+  assert.equal(awards[2].playerName, 'Cara');
+  assert.deepEqual(buildStageMvpAwards([]), []);
+});
+
+
 
 

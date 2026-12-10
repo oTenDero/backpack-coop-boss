@@ -9,6 +9,8 @@
     filterCompendiumItems,
     pickCompanionTip,
     getGoldUpgradeBonus,
+    getStatusStackCap,
+    CHEER_REACTIONS,
     normalizeVfxLevel,
     getVfxProfile
   } = window.GameRules;
@@ -56,9 +58,15 @@
   const slashVfxList = [];
   const itemTriggerAnim = new Map();
   const itemPantingAnim = new Map();
-  let comboCount = 0;
-  let comboTimer = 0;
-  let comboPopScale = 1;
+  const itemPlaceAnim = new Map();
+  const fxProjectiles = [];
+  const fxCoins = [];
+  let fxOverlayActive = false;
+  let lastBossJoltAt = 0;
+  let lastGoldPopAt = 0;
+  let selectedQuickItemId = null;
+  let impactCalloutTimer = null;
+  let highlightBarTimer = null;
   let lastBossStunned = false;
   let bossShakeTimer = 0;
   let bossHitFlash = 0;
@@ -97,6 +105,11 @@
   const lowHpVignetteEl = document.getElementById('low-hp-vignette');
   const lowHpVeinsEl = document.getElementById('low-hp-veins');
   const floatingDamageLayer = document.getElementById('floating-damage-layer');
+  const fxOverlayCanvas = document.getElementById('fx-overlay-canvas');
+  const fxOverlayCtx = fxOverlayCanvas ? fxOverlayCanvas.getContext('2d') : null;
+  const impactCalloutEl = document.getElementById('impact-callout');
+  const highlightCheerBarEl = document.getElementById('highlight-cheer-bar');
+  const boardQuickBarEl = document.getElementById('board-quick-bar');
 
   const loginOverlay = document.getElementById('login-overlay');
   const roomLobby = document.getElementById('room-lobby');
@@ -116,6 +129,7 @@
   const bossHudBoxEl = document.getElementById('boss-hud-box');
   const bossPortraitCanvas = document.getElementById('boss-portrait');
   const bossPortraitCtx = bossPortraitCanvas.getContext('2d');
+  const bossHpGhostEl = document.getElementById('boss-hp-ghost');
   const bossPhaseShieldFillEl = document.getElementById('boss-phase-shield-fill');
   const bossDebuffsRowEl = document.getElementById('boss-debuffs-row');
   const teamBuffsRowEl = document.getElementById('team-buffs-row');
@@ -526,9 +540,270 @@
         makeTone('sine', 659, 1046, 0.32, gVal * 0.85, 0.08);
       } else if (kind === 'roulette_cursed') {
         makeTone('sawtooth', 320, 140, 0.28, gVal * 0.85);
+      } else if (kind === 'coin_clink') {
+        makeTone('sine', 1240, 1680, 0.07, Math.min(0.09, gVal * 0.7));
+        makeTone('triangle', 1760, 2120, 0.08, Math.min(0.06, gVal * 0.5), 0.03);
+      } else if (kind === 'rare_pull') {
+        makeTone('triangle', 587, 880, 0.14, gVal * 0.85);
+        makeTone('sine', 880, 1318, 0.24, gVal * 0.85, 0.07);
+        makeTone('sine', 1174, 1760, 0.26, gVal * 0.65, 0.14);
+      } else if (kind === 'lock_click') {
+        makeTone('triangle', 540, 820, 0.06, Math.min(0.10, gVal * 0.8));
       }
     } catch {
       // 忽略無音訊裝置環境錯誤
+    }
+  }
+
+  // === 全螢幕零卡頓投射流光與金幣噴泉畫布（無粒子時 0ms CPU 待機） ===
+  function syncFxOverlaySize() {
+    if (!fxOverlayCanvas) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (fxOverlayCanvas.width !== w || fxOverlayCanvas.height !== h) {
+      fxOverlayCanvas.width = w;
+      fxOverlayCanvas.height = h;
+    }
+  }
+  syncFxOverlaySize();
+  window.addEventListener('resize', syncFxOverlaySize);
+
+  function joltBossPortrait() {
+    if (!bossPortraitCanvas || !vfxProfile.enableHitFlash) return;
+    const now = performance.now();
+    if (now - lastBossJoltAt < 135) return;
+    lastBossJoltAt = now;
+    bossPortraitCanvas.classList.remove('boss-hit-jolt');
+    void bossPortraitCanvas.offsetWidth;
+    bossPortraitCanvas.classList.add('boss-hit-jolt');
+  }
+
+  function popGoldPill() {
+    const pill = document.querySelector('.shop-gold-pill');
+    if (!pill || !vfxProfile.enablePlacementJuice) return;
+    const now = performance.now();
+    if (now - lastGoldPopAt < 180) return;
+    lastGoldPopAt = now;
+    pill.classList.remove('gold-pop');
+    void pill.offsetWidth;
+    pill.classList.add('gold-pop');
+  }
+
+  function spawnBossProjectile(boardItem, color, isBig = false) {
+    if (!fxOverlayCtx || !vfxProfile.maxProjectiles || !boardItem || !bossPortraitCanvas) return;
+    if (fxProjectiles.length >= vfxProfile.maxProjectiles) return;
+    const cRect = canvas.getBoundingClientRect();
+    const bRect = bossPortraitCanvas.getBoundingClientRect();
+    if (!cRect.width || !bRect.width) return;
+    const pos = getItemCenterPx(boardItem);
+    const sx = cRect.left + (pos.x / canvas.width) * cRect.width;
+    const sy = cRect.top + (pos.y / canvas.height) * cRect.height;
+    const tx = bRect.left + bRect.width * 0.5 + (Math.random() - 0.5) * 24;
+    const ty = bRect.top + bRect.height * 0.5 + (Math.random() - 0.5) * 20;
+    const cx = (sx + tx) * 0.5 + (Math.random() - 0.5) * 90;
+    const cy = Math.min(sy, ty) - 30 - Math.random() * 45;
+    fxProjectiles.push({
+      sx, sy, cx, cy, tx, ty,
+      t: 0,
+      dur: isBig ? 0.25 : 0.20,
+      color: color || '#fb923c',
+      isBig
+    });
+    fxOverlayActive = true;
+  }
+
+  function spawnCoinFountain(count = 8) {
+    if (!fxOverlayCtx || !vfxProfile.maxCoins || !bossPortraitCanvas) return;
+    const bRect = bossPortraitCanvas.getBoundingClientRect();
+    const goldEl = document.getElementById('hud-gold');
+    const gRect = goldEl ? goldEl.getBoundingClientRect() : null;
+    if (!bRect.width || !gRect || !gRect.width) return;
+    const n = Math.min(Math.max(3, count), vfxProfile.maxCoins);
+    const sx = bRect.left + bRect.width * 0.5;
+    const sy = bRect.top + bRect.height * 0.5;
+    const tx = gRect.left + gRect.width * 0.5;
+    const ty = gRect.top + gRect.height * 0.5;
+    for (let i = 0; i < n; i++) {
+      if (fxCoins.length >= vfxProfile.maxCoins * 2) break;
+      const spreadX = (Math.random() - 0.5) * 180;
+      const spreadY = -60 - Math.random() * 110;
+      fxCoins.push({
+        sx: sx + (Math.random() - 0.5) * 24,
+        sy: sy + (Math.random() - 0.5) * 24,
+        cx: (sx + tx) * 0.45 + spreadX,
+        cy: Math.min(sy, ty) + spreadY,
+        tx, ty,
+        delay: i * 0.032,
+        t: 0,
+        dur: 0.54 + Math.random() * 0.18,
+        r: 6 + Math.random() * 2
+      });
+    }
+    fxOverlayActive = true;
+  }
+
+  function renderFxOverlay(dt) {
+    if (!fxOverlayCtx || !fxOverlayCanvas) return;
+    if (!fxOverlayActive && fxProjectiles.length === 0 && fxCoins.length === 0) return;
+
+    fxOverlayCtx.clearRect(0, 0, fxOverlayCanvas.width, fxOverlayCanvas.height);
+
+    // 1. 武器飛向 Boss 的流光彈道（零 shadowBlur 雙層描邊）
+    for (let i = fxProjectiles.length - 1; i >= 0; i--) {
+      const p = fxProjectiles[i];
+      p.t += dt;
+      const u = Math.min(1, p.t / p.dur);
+      const uTail = Math.max(0, u - 0.28);
+      const bx = (t) => (1 - t) * (1 - t) * p.sx + 2 * (1 - t) * t * p.cx + t * t * p.tx;
+      const by = (t) => (1 - t) * (1 - t) * p.sy + 2 * (1 - t) * t * p.cy + t * t * p.ty;
+      const hx = bx(u), hy = by(u);
+      const tx = bx(uTail), ty = by(uTail);
+
+      fxOverlayCtx.save();
+      fxOverlayCtx.lineCap = 'round';
+      fxOverlayCtx.strokeStyle = p.color;
+      fxOverlayCtx.globalAlpha = 0.35 * (1 - u * 0.35);
+      fxOverlayCtx.lineWidth = p.isBig ? 9 : 6;
+      fxOverlayCtx.beginPath();
+      fxOverlayCtx.moveTo(tx, ty);
+      fxOverlayCtx.lineTo(hx, hy);
+      fxOverlayCtx.stroke();
+
+      fxOverlayCtx.strokeStyle = '#ffffff';
+      fxOverlayCtx.globalAlpha = 0.92 * (1 - u * 0.25);
+      fxOverlayCtx.lineWidth = p.isBig ? 3.2 : 2;
+      fxOverlayCtx.beginPath();
+      fxOverlayCtx.moveTo(tx, ty);
+      fxOverlayCtx.lineTo(hx, hy);
+      fxOverlayCtx.stroke();
+      fxOverlayCtx.restore();
+
+      if (u >= 1) {
+        fxProjectiles.splice(i, 1);
+        joltBossPortrait();
+      }
+    }
+
+    // 2. Boss 噴向個人金幣欄的金幣噴泉
+    for (let i = fxCoins.length - 1; i >= 0; i--) {
+      const c = fxCoins[i];
+      if (c.delay > 0) {
+        c.delay -= dt;
+        continue;
+      }
+      c.t += dt;
+      const u = Math.min(1, c.t / c.dur);
+      const ease = u * u * (3 - 2 * u);
+      const x = (1 - ease) * (1 - ease) * c.sx + 2 * (1 - ease) * ease * c.cx + ease * ease * c.tx;
+      const y = (1 - ease) * (1 - ease) * c.sy + 2 * (1 - ease) * ease * c.cy + ease * ease * c.ty;
+
+      fxOverlayCtx.save();
+      fxOverlayCtx.translate(x, y);
+      const spin = Math.max(0.35, Math.abs(Math.cos(c.t * 14)));
+      fxOverlayCtx.scale(spin, 1);
+      fxOverlayCtx.fillStyle = '#facc15';
+      fxOverlayCtx.strokeStyle = '#92400e';
+      fxOverlayCtx.lineWidth = 1.6;
+      fxOverlayCtx.beginPath();
+      fxOverlayCtx.arc(0, 0, c.r, 0, Math.PI * 2);
+      fxOverlayCtx.fill();
+      fxOverlayCtx.stroke();
+      fxOverlayCtx.fillStyle = '#fef9c3';
+      fxOverlayCtx.beginPath();
+      fxOverlayCtx.arc(-1.5, -1.5, c.r * 0.32, 0, Math.PI * 2);
+      fxOverlayCtx.fill();
+      fxOverlayCtx.restore();
+
+      if (u >= 1) {
+        fxCoins.splice(i, 1);
+        popGoldPill();
+        playSfx('coin_clink');
+      }
+    }
+
+    if (fxProjectiles.length === 0 && fxCoins.length === 0) {
+      fxOverlayActive = false;
+    }
+  }
+
+  function showImpactCallout(ev) {
+    if (!impactCalloutEl) return;
+    if (ev.coins > 0) spawnCoinFountain(ev.coins);
+    if (!vfxProfile.enableCallouts && ev.kind !== 'ko') return;
+    const awardsHtml = Array.isArray(ev.awards) && ev.awards.length > 0
+      ? `<div class="impact-mvp-row">${ev.awards.map((a) => `<span class="impact-mvp-chip" style="border-color:${a.color}"><span style="color:${a.color}">${escapeHtml(a.badge)}</span> <strong>${escapeHtml(a.playerName)}</strong> <span class="muted">${escapeHtml(a.detail)}</span></span>`).join('')}</div>`
+      : '';
+    impactCalloutEl.className = `impact-callout kind-${ev.kind || 'shield_break'}`;
+    impactCalloutEl.innerHTML = `
+      <div class="impact-callout-title">${escapeHtml(ev.title || '💥 BREAK!!')}</div>
+      <div class="impact-callout-sub">${escapeHtml(ev.sub || '')}</div>
+      ${awardsHtml}
+    `;
+    impactCalloutEl.classList.remove('hidden');
+    clearTimeout(impactCalloutTimer);
+    impactCalloutTimer = setTimeout(() => {
+      impactCalloutEl.classList.add('hidden');
+    }, ev.kind === 'ko' ? 4600 : 1750);
+  }
+
+  function showHighlightCheerBar(ev) {
+    if (!highlightCheerBarEl || !ev || !ev.text) return;
+    const reactions = Object.values(CHEER_REACTIONS || {});
+    highlightCheerBarEl.className = `highlight-cheer-bar tone-${ev.tone || 'crit'}`;
+    highlightCheerBarEl.innerHTML = `
+      <div class="highlight-cheer-text">${escapeHtml(ev.text)}</div>
+      <div class="highlight-cheer-actions">
+        ${reactions.map((r) => `<button type="button" class="btn-cheer-react" data-cheer-kind="${r.id}">${r.icon} ${r.label}</button>`).join('')}
+      </div>
+    `;
+    highlightCheerBarEl.classList.remove('hidden');
+    highlightCheerBarEl.querySelectorAll('[data-cheer-kind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ensureAudioCtx();
+        sendMsg({ type: 'cheer_reaction', kind: btn.dataset.cheerKind });
+        highlightCheerBarEl.classList.add('hidden');
+      });
+    });
+    clearTimeout(highlightBarTimer);
+    highlightBarTimer = setTimeout(() => {
+      highlightCheerBarEl.classList.add('hidden');
+    }, 5600);
+  }
+
+  function renderBoardQuickBar(item) {
+    if (!boardQuickBarEl) return;
+    if (!item || !myPlayerId || item.ownerId !== myPlayerId) {
+      selectedQuickItemId = null;
+      boardQuickBarEl.classList.add('hidden');
+      return;
+    }
+    const def = ITEM_DEFS[item.key];
+    selectedQuickItemId = item.id;
+    const isLocked = Boolean(item.chaosLocked);
+    boardQuickBarEl.innerHTML = `
+      <span>${def ? escapeHtml(def.name) : ''}</span>
+      <button type="button" class="bqb-btn ${isLocked ? 'locked' : ''}" id="btn-bqb-toggle-lock">
+        ${isLocked ? '🔓 解除星塵保護鎖' : '🔒 鎖定防命運突變'}
+      </button>
+      <button type="button" class="bqb-close" id="btn-bqb-close" aria-label="關閉">✕</button>
+    `;
+    boardQuickBarEl.classList.remove('hidden');
+    const lockBtn = document.getElementById('btn-bqb-toggle-lock');
+    if (lockBtn) {
+      lockBtn.addEventListener('click', () => {
+        ensureAudioCtx();
+        playSfx('lock_click');
+        sendMsg({ type: 'toggle_item_lock', itemId: item.id });
+        boardQuickBarEl.classList.add('hidden');
+        selectedQuickItemId = null;
+      });
+    }
+    const closeBtn = document.getElementById('btn-bqb-close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => {
+        boardQuickBarEl.classList.add('hidden');
+        selectedQuickItemId = null;
+      });
     }
   }
 
@@ -797,10 +1072,10 @@
     bannerTimer = setTimeout(() => { bannerEl.classList.add('hidden'); }, 4000);
   }
 
-  function spawnFloatingText(x, y, text, color) {
+  function spawnFloatingText(x, y, text, color, scale = 1.0) {
     if (vfxProfile.maxFloatingTexts <= 0) return;
-    if (vfxProfile.floatTextSampleRate < 1 && Math.random() > vfxProfile.floatTextSampleRate) return;
-    floatingTexts.push({ x, y, text, color, life: 1.05, maxLife: 1.05 });
+    if (scale <= 1.05 && vfxProfile.floatTextSampleRate < 1 && Math.random() > vfxProfile.floatTextSampleRate) return;
+    floatingTexts.push({ x, y, text, color, scale, life: 1.05, maxLife: 1.05 });
     while (floatingTexts.length > vfxProfile.maxFloatingTexts) floatingTexts.shift();
   }
 
@@ -1140,22 +1415,27 @@
         const def = it ? ITEM_DEFS[it.key] : null;
         if (ev.dmg > 0) {
           if (vfxProfile.enableHitFlash) bossHitFlash = Math.min(1, bossHitFlash + (ev.isCrit ? 0.38 : 0.22));
-          comboCount += 1;
-          comboTimer = 2.6;
-          comboPopScale = ev.isCrit ? 1.42 : 1.24;
           playSfx(ev.isCrit || ev.isBurst ? 'crit' : 'weapon_slash');
         } else if (ev.heal > 0) {
           playSfx('heal_tick');
         }
         if (it) {
           const pos = getItemCenterPx(it);
-          if (ev.dmg > 0 && def) spawnWeaponSlashVfx(pos, def, ev.isCrit || ev.isBurst);
+          if (ev.dmg > 0 && def) {
+            spawnWeaponSlashVfx(pos, def, ev.isCrit || ev.isBurst);
+            const projColor = ev.isBurst ? '#f43f5e' : ev.isCrit ? '#fde047' : (def.color || '#fb923c');
+            if (ev.isCrit || ev.isBurst || ev.dmg >= 24 || Math.random() < 0.45) {
+              spawnBossProjectile(it, projColor, ev.isCrit || ev.isBurst);
+            }
+          }
           const parts = [];
           let color = '#fb923c';
+          let scale = 1.0;
           if (ev.dmg > 0) {
             const tag = ev.isBurst ? '💥引爆 ' : ev.isComboStrike ? '⚡連擊 ' : ev.isCrit ? '⚡暴擊 ' : '';
             parts.push(`${tag}-${ev.dmg}`);
             color = ev.isBurst ? '#f43f5e' : ev.isCrit ? '#fde047' : '#ff7b54';
+            scale = ev.isBurst ? 1.32 : ev.isCrit ? 1.20 : 1.0;
             if (ev.isBurst || ev.isCrit || ev.dmg >= 85) {
               const popCap = ev.isBurst ? `💥引爆 -${ev.dmg}` : ev.isCrit ? `⚡暴擊 -${ev.dmg}` : `超高傷害 -${ev.dmg}`;
               maybeTriggerBoardSticker('big_damage', popCap);
@@ -1164,20 +1444,65 @@
           if (ev.shield > 0) { parts.push(`+${ev.shield}盾`); if (!ev.dmg) color = '#60a5fa'; }
           if (ev.heal > 0) { parts.push(`+${ev.heal}HP`); if (!ev.dmg) color = '#4ade80'; }
           if (ev.stamGain > 0) { parts.push(`+${ev.stamGain}體`); if (!ev.dmg && !ev.heal) color = '#facc15'; }
-          if (parts.length) spawnFloatingText(pos.x, pos.y - 12, parts.join(' '), color);
+          if (parts.length) spawnFloatingText(pos.x, pos.y - 12, parts.join(' '), color, scale);
+        }
+      } else if (ev.type === 'item_placed') {
+        if (vfxProfile.enablePlacementJuice) {
+          itemPlaceAnim.set(ev.itemId, 0.28);
+          const it = gameState.boardItems.find((i) => i.id === ev.itemId);
+          if (it) {
+            const pos = getItemCenterPx(it);
+            if (ev.linksCount > 0) {
+              spawnFloatingText(pos.x, pos.y - 18, `✨ 連結 ${ev.linksCount} 件！`, '#fde047', 1.15);
+            }
+          }
+        }
+        if (ev.playerId === myPlayerId) {
+          if (ev.isBuy && (ev.rarity === 'epic' || ev.rarity === 'legendary')) {
+            playSfx('rare_pull');
+          } else {
+            playSfx('ui_place');
+          }
+        }
+      } else if (ev.type === 'rare_pull') {
+        if (ev.playerId === myPlayerId) {
+          playSfx('rare_pull');
+          showToast(`✨ 入手${ev.rarity === 'legendary' ? '傳說神兵' : '史詩裝備'}【${ev.itemName}】！`);
+        }
+      } else if (ev.type === 'gold_fountain') {
+        spawnCoinFountain(ev.coins || 7);
+      } else if (ev.type === 'break_callout') {
+        playSfx(ev.kind === 'ko' ? 'roulette_blessed' : 'boss_break');
+        showImpactCallout(ev);
+      } else if (ev.type === 'highlight') {
+        showHighlightCheerBar(ev);
+      } else if (ev.type === 'cheer_burst') {
+        playSfx('chat_ping');
+        if (vfxProfile.enableDomPops) {
+          const cx = window.innerWidth * (0.28 + Math.random() * 0.44);
+          const cy = Math.min(window.innerHeight * 0.28, 220) + (Math.random() - 0.5) * 40;
+          const el = document.createElement('div');
+          el.className = 'screen-dmg-pop cheer-pop';
+          el.style.color = ev.color || '#fde047';
+          el.style.left = `${Math.round(cx)}px`;
+          el.style.top = `${Math.round(cy)}px`;
+          el.textContent = `${ev.icon} ${ev.senderName}：${ev.label}！`;
+          if (floatingDamageLayer && floatingDamageLayer.children.length < 12) {
+            floatingDamageLayer.appendChild(el);
+            setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 1350);
+          }
         }
       } else if (ev.type === 'coop_reaction') {
-        comboCount += 2;
-        comboTimer = 3.0;
-        comboPopScale = 1.5;
         recentCoopReactionUntil = performance.now() + 4500;
         spawnCoopReactionVfx(ev);
+        joltBossPortrait();
         maybeTriggerBoardSticker('coop_reaction');
         updateBattleGuide(false);
       } else if (ev.type === 'thorns_reflect') {
         bossHitFlash = 0.22;
+        joltBossPortrait();
         playSfx('thorns');
-        spawnFloatingText(canvas.width * 0.5, 52, `🌵 尖刺反傷 -${ev.amount}`, '#fb923c');
+        spawnFloatingText(canvas.width * 0.5, 52, `🌵 尖刺反傷 -${ev.amount}`, '#fb923c', 1.15);
         spawnScreenDamagePop(window.innerWidth * 0.25, 115, `🌵 尖刺反傷 -${ev.amount}`, 'thorns-pop');
       } else if (ev.type === 'stamina_exhausted') {
         itemPantingAnim.set(ev.itemId, 0.55);
@@ -1198,7 +1523,7 @@
         triggerBossHitFeedback(ev);
         const label = ev.label || 'Boss 攻擊';
         const txt = ev.blocked > 0 ? `${label} -${ev.hpLost} HP (格擋 ${ev.blocked})` : `${label} -${ev.hpLost} HP`;
-        spawnFloatingText(canvas.width / 2, 36, txt, '#f43f5e');
+        spawnFloatingText(canvas.width / 2, 36, txt, '#f43f5e', 1.12);
         if (ev.hpLost > 0) {
           maybeTriggerBoardSticker('boss_hit', `好痛 -${ev.hpLost}💧`);
         } else if (ev.blocked > 0) {
@@ -1389,7 +1714,9 @@
         const s = STATUS_DEFS[id];
         if (!s) return '';
         const popped = (prev[id] || 0) < count;
-        return `<span class="st-badge ${popped ? 'stack-pop' : ''}" style="border-color:${s.color};color:${s.color}" title="${s.desc}">${s.icon}${s.name} ×${count}</span>`;
+        const cap = getStatusStackCap ? getStatusStackCap(id) : null;
+        const stackText = cap !== null && count >= cap ? `×${count}/${cap}` : `×${count}`;
+        return `<span class="st-badge ${popped ? 'stack-pop' : ''}" style="border-color:${s.color};color:${s.color}" title="${s.desc}">${s.icon}${s.name} ${stackText}</span>`;
       })
       .join('');
   }
@@ -1468,6 +1795,7 @@
         ? `🛡️ 階段護盾 ${boss.phaseShield.toLocaleString()}`
         : `階段 ${boss.phase}`;
     document.getElementById('boss-hp-fill').style.width = `${bossHpPct}%`;
+    if (bossHpGhostEl) bossHpGhostEl.style.width = `${bossHpPct}%`;
     if (bossPhaseShieldFillEl) {
       const shPct = hasPhaseShield && boss.phaseShieldMax > 0
         ? Math.min(100, (boss.phaseShield / boss.phaseShieldMax) * 100)
@@ -1683,15 +2011,20 @@
       const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
       const spriteUrl = getItemSpriteDataUrl(slot.key);
       const canAfford = myGold >= def.cost;
+      const isShopLocked = Boolean(slot.locked && !slot.bought);
+      const isRareHigh = !slot.bought && (def.rarity === 'epic' || def.rarity === 'legendary');
       const card = document.createElement('div');
-      card.className = `item-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''} ${slot.bought ? 'bought' : ''} ${!canAfford ? 'cant-afford' : ''}`;
+      card.className = `item-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''} ${slot.bought ? 'bought' : ''} ${!canAfford ? 'cant-afford' : ''} ${isShopLocked ? 'is-shop-locked' : ''} ${isRareHigh && vfxProfile.enablePlacementJuice ? 'rare-pull-sheen' : ''}`;
       card.dataset.rarity = def.rarity;
       card.dataset.itemKey = def.key;
       if (def.coopSynergy) card.dataset.coop = 'true';
       card.innerHTML = `
         <div class="item-card-top">
           <span class="item-card-name" style="color:${rDef.color}">${def.typeIcon || ''} ${def.name}</span>
-          <span class="item-price">${def.cost}💰</span>
+          <span class="item-price-group">
+            <span class="item-price">${def.cost}💰</span>
+            ${!slot.bought ? `<button type="button" class="btn-shop-lock ${isShopLocked ? 'locked' : ''}" aria-pressed="${isShopLocked ? 'true' : 'false'}" title="${isShopLocked ? '已凍結：自動/手動刷新都會保留此商品（點擊解凍）' : '凍結此商品格：下次刷新保留不洗掉'}">❄️</button>` : ''}
+          </span>
         </div>
         <div class="item-card-visual">
           ${buildRpgIconFrameHtml(def, spriteUrl, 'slot-frame', null)}
@@ -1706,6 +2039,17 @@
         </div>
       `;
       attachSafeImgFallback(card.querySelector('.rpg-icon-img'), buildItemSvgDataUrl(def));
+      const shopLockBtn = card.querySelector('.btn-shop-lock');
+      if (shopLockBtn) {
+        shopLockBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+        shopLockBtn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+        shopLockBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          ensureAudioCtx();
+          playSfx('lock_click');
+          sendMsg({ type: 'toggle_shop_lock', shopIndex: idx });
+        });
+      }
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || slot.bought) return;
         e.preventDefault();
@@ -1807,9 +2151,16 @@
       const adj = boardItem.adjSummary || {};
       const effCd = boardItem.effectiveCooldown || def.cooldown;
       const effStam = boardItem.effectiveStaminaCost !== undefined ? boardItem.effectiveStaminaCost : def.staminaCost;
+      const isMine = boardItem.ownerId === myPlayerId;
+      const chaosLockLine = boardItem.chaosLocked
+        ? `<br/><span style="color:#fde047;font-weight:800;">🔒 星塵保護鎖：已鎖定（免疫命運大輪盤突變${isMine ? '｜右鍵 / 按 L 解鎖' : ''}）</span>`
+        : isMine
+          ? `<br/><span style="color:#94a3b8;">🔓 未鎖定星塵保護（右鍵 / 按 L 可鎖定防突變）</span>`
+          : '';
       extra = `<div style="margin-top:6px;padding-top:5px;border-top:1px solid #263148;color:#93c5fd;">
         放置者：${escapeHtml(boardItem.ownerName)}（${CLASSES[boardItem.ownerClassId].name}）<br/>
-        ${boardItem.removeLockRemaining > 0 ? `🔒 ${boardItem.removeLockRemaining.toFixed(1)}s 後可拔出（可自由移動）` : '✅ 可自由移動與拔出'}
+        ${boardItem.removeLockRemaining > 0 ? `⏳ ${boardItem.removeLockRemaining.toFixed(1)}s 後可拔出（可自由移動）` : '✅ 可自由移動與拔出'}
+        ${chaosLockLine}
         ${def.staminaCost > 0 ? `<br/>實際耗體：${effStam}（基礎 ${def.staminaCost}）` : ''}
         ${boardItem.outOfStamina ? `<br/><span style="color:#f87171;font-weight:700;">💦 體力不足・喘氣停頓中！</span>` : ''}
         ${adj.bonusDamage > 0 ? `<br/>鄰接傷害加成：+${adj.bonusDamage}` : ''}
@@ -1966,12 +2317,15 @@
       return;
     }
 
-    // 手機單點已放置的棋盤裝備（未拖動且未旋轉）：顯示該道具詳細 Tooltip
-    if (opts.isTouch && cur.source === 'board' && !cur.moved && !cur.rotatedCount) {
+    // 單點已放置的棋盤裝備（未拖動且未旋轉）：顯示 Tooltip 與快速星塵保護鎖列
+    if (cur.source === 'board' && !cur.moved && !cur.rotatedCount) {
       const it = gameState && gameState.boardItems.find((b) => b.id === cur.itemId);
       if (it && ITEM_DEFS[it.key]) {
-        hoveredBoardItemId = it.id;
-        showDefTooltip(ITEM_DEFS[it.key], clientX, clientY, it);
+        if (opts.isTouch) {
+          hoveredBoardItemId = it.id;
+          showDefTooltip(ITEM_DEFS[it.key], clientX, clientY, it);
+        }
+        renderBoardQuickBar(it);
       }
       return;
     }
@@ -2869,6 +3223,14 @@
     if (drag && (e.key === 'r' || e.key === 'R')) {
       e.preventDefault();
       drag.rotation = (drag.rotation + 1) % 4;
+    } else if (!drag && (e.key === 'l' || e.key === 'L') && hoveredBoardItemId && gameState && gameState.status === 'playing') {
+      const hv = gameState.boardItems.find((b) => b.id === hoveredBoardItemId);
+      if (hv && hv.ownerId === myPlayerId) {
+        e.preventDefault();
+        ensureAudioCtx();
+        playSfx('lock_click');
+        sendMsg({ type: 'toggle_item_lock', itemId: hv.id });
+      }
     } else if (
       e.code === 'Space' &&
       !compendiumState.open &&
@@ -2883,6 +3245,19 @@
     if (drag) {
       e.preventDefault();
       drag.rotation = (drag.rotation + 1) % 4;
+      return;
+    }
+    if (e.target === canvas && gameState && gameState.status === 'playing') {
+      const pos = getCanvasGridPos(e.clientX, e.clientY);
+      if (pos.inside) {
+        const it = findBoardItemAt(pos.gx, pos.gy);
+        if (it) {
+          e.preventDefault();
+          ensureAudioCtx();
+          playSfx('lock_click');
+          sendMsg({ type: 'toggle_item_lock', itemId: it.id });
+        }
+      }
     }
   });
 
@@ -2939,8 +3314,13 @@
       if (t - dt <= 0) itemPantingAnim.delete(id);
       else itemPantingAnim.set(id, t - dt);
     }
+    for (const [id, t] of itemPlaceAnim.entries()) {
+      if (t - dt <= 0) itemPlaceAnim.delete(id);
+      else itemPlaceAnim.set(id, t - dt);
+    }
 
     updateScreenEffects(dt);
+    renderFxOverlay(dt);
 
     if (gameState && gameState.status !== 'lobby') {
       const portraitMinMs = 1000 / Math.max(4, vfxProfile.bossPortraitFps || 24);
@@ -2974,12 +3354,6 @@
     if (gridBgCanvas) {
       ctx.drawImage(gridBgCanvas, 0, 0);
     }
-
-    if (comboTimer > 0) {
-      comboTimer = Math.max(0, comboTimer - dt);
-      if (comboTimer === 0) comboCount = 0;
-    }
-    comboPopScale += (1 - comboPopScale) * Math.min(1, dt * 14);
 
     const itemById = new Map();
     const itemCenters = new Map();
@@ -3033,10 +3407,14 @@
         const valid = canPlaceClient(drag.key, pos.gx, pos.gy, drag.rotation, ignoreId);
         const { cells, stars } = getRotatedGeometry(drag.key, drag.rotation);
         drawStars(pos.gx, pos.gy, stars, valid ? '#fde047' : '#fca5a5');
+
         let sx = 0, sy = 0;
+        const previewCellSet = new Set();
+        const previewStarSet = new Set();
         for (const c of cells) {
           const tx = pos.gx + c.x;
           const ty = pos.gy + c.y;
+          previewCellSet.add(`${tx},${ty}`);
           sx += (tx + 0.5) * CELL_SIZE;
           sy += (ty + 0.5) * CELL_SIZE;
           ctx.fillStyle = valid ? 'rgba(34, 197, 94, 0.45)' : 'rgba(239, 68, 68, 0.5)';
@@ -3045,7 +3423,64 @@
           ctx.lineWidth = 2;
           ctx.strokeRect(tx * CELL_SIZE + 2, ty * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4);
         }
-        drawItemGraphic(ctx, ITEM_DEFS[drag.key], sx / cells.length, sy / cells.length, 0.95, 0);
+        for (const s of stars) previewStarSet.add(`${pos.gx + s.x},${pos.gy + s.y}`);
+
+        const pcx = sx / cells.length;
+        const pcy = sy / cells.length;
+
+        // 拖曳即時星號連結預覽：高亮受影響的裝備並繪製金色虛線
+        if (valid) {
+          let previewLinks = 0;
+          ctx.save();
+          ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.4;
+          for (const it of gameState.boardItems) {
+            if (it.id === ignoreId) continue;
+            const g = getRotatedGeometry(it.key, it.rotation);
+            let linked = false;
+            for (const c of g.cells) {
+              if (previewStarSet.has(`${it.x + c.x},${it.y + c.y}`)) { linked = true; break; }
+            }
+            if (!linked) {
+              for (const s of g.stars) {
+                if (previewCellSet.has(`${it.x + s.x},${it.y + s.y}`)) { linked = true; break; }
+              }
+            }
+            if (linked) {
+              previewLinks += 1;
+              const targetCenter = itemCenters.get(it.id);
+              if (targetCenter) {
+                ctx.beginPath();
+                ctx.moveTo(pcx, pcy);
+                ctx.lineTo(targetCenter.x, targetCenter.y);
+                ctx.stroke();
+              }
+            }
+          }
+          ctx.setLineDash([]);
+          if (previewLinks > 0) {
+            const lbl = `✨ 連結 ${previewLinks} 件`;
+            ctx.font = 'bold 11px Microsoft JhengHei, sans-serif';
+            const tw = ctx.measureText(lbl).width + 12;
+            const bx = Math.max(4, Math.min(canvas.width - tw - 4, pcx - tw / 2));
+            const by = Math.max(4, pcy - 34);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.roundRect(bx, by, tw, 18, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fef08a';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(lbl, bx + tw / 2, by + 9.5);
+          }
+          ctx.restore();
+        }
+
+        drawItemGraphic(ctx, ITEM_DEFS[drag.key], pcx, pcy, 0.95, 0);
       }
     }
 
@@ -3192,41 +3627,19 @@
       ctx.restore();
     }
 
-    // 右上角爽感連擊計數器 (HIT COMBO)
-    if (comboCount >= 2 && comboTimer > 0) {
-      ctx.save();
-      const cx = canvas.width - 68;
-      const cy = 30;
-      ctx.translate(cx, cy);
-      ctx.scale(comboPopScale, comboPopScale);
-      const comboAlpha = Math.min(1, comboTimer / 0.6);
-      ctx.globalAlpha = comboAlpha;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = '900 20px Segoe UI, sans-serif';
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
-      ctx.lineWidth = 4;
-      const comboColor = comboCount >= 20 ? '#f0abfc' : comboCount >= 10 ? '#fde047' : '#fb923c';
-      ctx.strokeText(`${comboCount} HIT!`, 0, 0);
-      ctx.fillStyle = comboColor;
-      ctx.fillText(`${comboCount} HIT!`, 0, 0);
-      ctx.font = '700 10px Microsoft JhengHei, sans-serif';
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillText('🔥 連擊回饋', 0, 16);
-      ctx.restore();
-    }
-
     for (let i = floatingTexts.length - 1; i >= 0; i--) {
       const ft = floatingTexts[i];
       ft.life -= dt;
       ft.y -= 30 * dt;
       if (ft.life <= 0) { floatingTexts.splice(i, 1); continue; }
+      const sc = ft.scale || 1.0;
+      const fontPx = Math.round(14 * sc);
       ctx.save();
       ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
-      ctx.font = 'bold 15px Segoe UI, sans-serif';
+      ctx.font = `900 ${fontPx}px Segoe UI, sans-serif`;
       ctx.textAlign = 'center';
       ctx.strokeStyle = '#000';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = sc > 1.1 ? 3.6 : 2.8;
       ctx.strokeText(ft.text, ft.x, ft.y);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, ft.x, ft.y);
@@ -3260,11 +3673,19 @@
     const { cells } = getRotatedGeometry(item.key, item.rotation);
     const anim = vfxProfile.enableTriggerAnim ? (itemTriggerAnim.get(item.id) || 0) : 0;
     const pantAnim = itemPantingAnim.get(item.id) || 0;
+    const placeAnim = vfxProfile.enablePlacementJuice ? (itemPlaceAnim.get(item.id) || 0) : 0;
     const swingProgress = anim > 0 ? 1 - anim / 0.35 : 0;
     const center = precomputedCenter || getItemCenterPx(item);
 
     ctx.save();
     ctx.globalAlpha = alpha;
+
+    if (placeAnim > 0) {
+      const pop = 1 + Math.sin((placeAnim / 0.28) * Math.PI) * 0.14;
+      ctx.translate(center.x, center.y);
+      ctx.scale(pop, pop);
+      ctx.translate(-center.x, -center.y);
+    }
 
     if (anim > 0) {
       const progress = anim / 0.35;
@@ -3280,9 +3701,13 @@
     const effCd = item.effectiveCooldown || def.cooldown;
     const ratio = def.cooldown > 0 ? Math.min(1, item.cdElapsed / effCd) : 1;
 
+    let minPx = Infinity;
+    let minPy = Infinity;
     for (const c of cells) {
       const px = (item.x + c.x) * CELL_SIZE;
       const py = (item.y + c.y) * CELL_SIZE;
+      if (px < minPx) minPx = px;
+      if (py < minPy) minPy = py;
       const innerX = px + 2, innerY = py + 2, size = CELL_SIZE - 4;
 
       if (def.cooldown > 0) {
@@ -3310,12 +3735,14 @@
         ? '#fef08a'
         : item.outOfStamina
           ? '#ef4444'
-          : item.mutation
-            ? '#e879f9'
-            : def.rarity === 'legendary' || def.rarity === 'epic'
-              ? rDef.color
-              : 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = anim > 0 || item.outOfStamina || item.mutation ? 2.5 : def.rarity === 'legendary' ? 2.2 : 1.5;
+          : item.chaosLocked
+            ? '#facc15'
+            : item.mutation
+              ? '#e879f9'
+              : def.rarity === 'legendary' || def.rarity === 'epic'
+                ? rDef.color
+                : 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = anim > 0 || item.outOfStamina || item.mutation || item.chaosLocked ? 2.5 : def.rarity === 'legendary' ? 2.2 : 1.5;
       ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
       if (item.mutation) {
         ctx.strokeStyle = 'rgba(217, 70, 239, 0.38)';
@@ -3371,7 +3798,23 @@
     } else if (item.removeLockRemaining > 0 && !def.coopSynergy && !item.mutation) {
       ctx.font = 'bold 9px sans-serif';
       ctx.fillStyle = '#fde047';
-      ctx.fillText(`🔒${item.removeLockRemaining.toFixed(1)}s`, center.x, center.y - 16);
+      ctx.fillText(`⏳${item.removeLockRemaining.toFixed(1)}s`, center.x, center.y - 16);
+    }
+
+    // 混沌星塵保護鎖徽章（左上角小金鎖，清楚標示不會被命運大輪盤轉化）
+    if (item.chaosLocked && Number.isFinite(minPx)) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(minPx + 4, minPy + 4, 17, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillStyle = '#fef08a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🔒', minPx + 12.5, minPy + 12.2);
     }
 
     ctx.restore();

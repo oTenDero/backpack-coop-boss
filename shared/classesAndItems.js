@@ -36,21 +36,21 @@
   // 正面與負面狀態圖鑑（全面淘汰單調感電/冰凍，建立鮮明職業專屬詞條與團隊連攜燃料）
   const STATUS_DEFS = {
     // 團隊正面 (Buff)
-    might:     { id: 'might',     side: 'team', name: '戰意',     icon: '🔥', color: '#f97316', desc: '每層使所有直接傷害 +2' },
-    thorns:    { id: 'thorns',    side: 'team', name: '尖刺',     icon: '🌵', color: '#fb923c', desc: 'Boss 攻擊時反彈 層數×7 無視護甲穿刺反傷，並強化【護盾引爆】' },
-    fortify:   { id: 'fortify',   side: 'team', name: '堅壁',     icon: '🛡️', color: '#60a5fa', desc: '每層使所有護盾獲得 +2' },
-    focus:     { id: 'focus',     side: 'team', name: '專注',     icon: '🎯', color: '#facc15', desc: '每層使暴擊率 +3%（暴擊 1.65 倍傷害）並觸發【暴擊連擊】' },
-    haste:     { id: 'haste',     side: 'team', name: '迅捷',     icon: '💨', color: '#34d399', desc: '每層使全隊冷卻速度 +2%' },
-    empower:   { id: 'empower',   side: 'team', name: '武器賦能', icon: '✨', color: '#c084fc', desc: '每層使武器與魔導器傷害 +4%，並強化奧術連攜爆發' },
-    resonance: { id: 'resonance', side: 'team', name: '魔力共鳴', icon: '🔮', color: '#a78bfa', desc: '每次施放魔導器額外附加 層數×3 奧術傷害，並放大秘法連攜' },
-    revive:    { id: 'revive',    side: 'team', name: '回生',     icon: '🌿', color: '#4ade80', desc: '每秒恢復 層數×3 全隊生命；與【腐化】共存時可轉化為【血蝕】爆發！' },
+    might:     { id: 'might',     side: 'team', name: '戰意',     icon: '🔥', color: '#f97316', desc: '每層使所有直接傷害 +2（無層數上限）' },
+    thorns:    { id: 'thorns',    side: 'team', name: '尖刺',     icon: '🌵', color: '#fb923c', desc: 'Boss 攻擊時反彈 層數×7 無視護甲穿刺反傷，並強化【護盾引爆】（無層數上限）' },
+    fortify:   { id: 'fortify',   side: 'team', name: '堅壁',     icon: '🛡️', color: '#60a5fa', desc: '每層使所有護盾獲得 +2（無層數上限）' },
+    focus:     { id: 'focus',     side: 'team', name: '專注',     icon: '🎯', color: '#facc15', desc: '每層使暴擊率 +3%（暴擊 1.65 倍、上限 85%；層數上限 35 層）並觸發【暴擊連擊】' },
+    haste:     { id: 'haste',     side: 'team', name: '迅捷',     icon: '💨', color: '#34d399', desc: '每層使全隊冷卻速度 +2%（上限 50 層，最高 +100% 避免無 CD 卡頓）' },
+    empower:   { id: 'empower',   side: 'team', name: '武器賦能', icon: '✨', color: '#c084fc', desc: '每層使武器與魔導器傷害 +4%，並強化奧術連攜爆發（無層數上限）' },
+    resonance: { id: 'resonance', side: 'team', name: '魔力共鳴', icon: '🔮', color: '#a78bfa', desc: '每次施放魔導器額外附加 層數×3 奧術傷害，並放大秘法連攜（無層數上限）' },
+    revive:    { id: 'revive',    side: 'team', name: '回生',     icon: '🌿', color: '#4ade80', desc: '每秒恢復 層數×3 全隊生命；與【腐化】共存時轉化為【血蝕】爆發！（無層數上限）' },
     // Boss 負面 (Debuff)
-    bleed:      { id: 'bleed',      side: 'boss', name: '流血', icon: '🩸', color: '#fb7185', desc: '每秒造成 層數×4 無視護甲撕裂傷害' },
-    vulnerable: { id: 'vulnerable', side: 'boss', name: '破甲', icon: '💔', color: '#f43f5e', desc: '每層使 Boss 受到的所有傷害 +2.5%（上限50層）' },
-    mark:       { id: 'mark',       side: 'boss', name: '獵印', icon: '🏹', color: '#fde047', desc: 'Boss 每次受擊額外承受 層數×2 精準穿透傷害，暴擊時觸發齊射連攜' },
-    corrupt:    { id: 'corrupt',    side: 'boss', name: '腐化', icon: '☠️', color: '#a3e635', desc: '每秒侵蝕 層數×4 暗影毒傷並使 Boss 再生減半；與【回生】觸發【血蝕】！' },
-    weaken:     { id: 'weaken',     side: 'boss', name: '虛弱', icon: '⛓️', color: '#c084fc', desc: '每層使 Boss 攻擊力降低 1.5%（上限35層）' },
-    scorch:     { id: 'scorch',     side: 'boss', name: '熾灼', icon: '☄️', color: '#fbbf24', desc: '每秒灼燒 層數×4 秘火傷害，可與【魔力共鳴】聯動超載' }
+    bleed:      { id: 'bleed',      side: 'boss', name: '流血', icon: '🩸', color: '#fb7185', desc: '每秒造成 層數×4 無視護甲撕裂傷害（無層數上限）' },
+    vulnerable: { id: 'vulnerable', side: 'boss', name: '破甲', icon: '💔', color: '#f43f5e', desc: '每層使 Boss 受到的所有傷害 +2.5%（無層數上限，Boss 週期淨化可消減）' },
+    mark:       { id: 'mark',       side: 'boss', name: '獵印', icon: '🏹', color: '#fde047', desc: 'Boss 每次受擊額外承受 層數×2 精準穿透傷害，暴擊時觸發齊射連攜（無層數上限）' },
+    corrupt:    { id: 'corrupt',    side: 'boss', name: '腐化', icon: '☠️', color: '#a3e635', desc: '每秒侵蝕 層數×4 暗影毒傷並使 Boss 再生減半；與【回生】觸發無上限【血蝕】增幅！（無層數上限）' },
+    weaken:     { id: 'weaken',     side: 'boss', name: '虛弱', icon: '⛓️', color: '#c084fc', desc: '每層使 Boss 攻擊力降低 1.5%（上限 40 層，最多降攻 55%）' },
+    scorch:     { id: 'scorch',     side: 'boss', name: '熾灼', icon: '☄️', color: '#fbbf24', desc: '每秒灼燒 層數×4 秘火傷害，可與【魔力共鳴】聯動超載（無層數上限）' }
   };
 
   // 8 大基礎關卡頭目（逐關變強；嚴禁 Boss 破壞或打亂玩家背包棋盤）
