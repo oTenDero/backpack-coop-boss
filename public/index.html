@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>多人合作《背包戰爭》Boss 戰</title>
+  <title>程式測試</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,22 +11,22 @@
   <div id="login-overlay" class="overlay">
     <div class="lobby-card login-anime-card">
       <div class="login-hero-wrap">
-        <img id="login-hero-banner" class="login-hero-banner" src="/src/assets/images/anime_login_banner_1796867196751.jpg" alt="五大二次元職業少女戰隊主視覺" referrerpolicy="no-referrer" />
+        <img id="login-hero-banner" class="login-hero-banner" src="/src/assets/images/anime_login_banner_1796867196751.jpg" alt="系統預覽圖" referrerpolicy="no-referrer" />
         <div class="login-hero-scrim"></div>
       </div>
       <div class="login-form-body">
-        <h1>⚔️ 背包戰爭：315神兵連攜版</h1>
-        <p class="subtitle">二次元萌娘揮舞神兵 × 5 大職業 315 道具｜鄰近星號、團隊連攜爆發與四大 Boss</p>
+        <h1>程式測試</h1>
+        <p class="subtitle">即時同步與數值演算測試頁（v1.0）</p>
         <div class="form-group">
-          <label for="input-name">玩家暱稱</label>
-          <input id="input-name" type="text" maxlength="16" placeholder="輸入暱稱（例如：蔥音勇者）" />
+          <label for="input-name">使用者名稱</label>
+          <input id="input-name" type="text" maxlength="16" placeholder="輸入名稱（例如：User01）" />
         </div>
         <div class="form-group">
-          <label for="input-room">房間代碼</label>
-          <input id="input-room" type="text" maxlength="12" value="BOSS01" placeholder="輸入相同代碼即可同房" />
+          <label for="input-room">測試代碼</label>
+          <input id="input-room" type="text" maxlength="12" value="TEST01" placeholder="輸入相同代碼即可連線" />
         </div>
-        <button id="btn-join" class="btn-primary">進入房間大廳</button>
-        <button id="btn-open-compendium-login" type="button" class="btn-secondary btn-compendium-wide">📖 搶先瀏覽 315 件全道具圖鑑</button>
+        <button id="btn-join" class="btn-primary">進入測試頁</button>
+        <button id="btn-open-compendium-login" type="button" class="btn-secondary btn-compendium-wide">📖 瀏覽項目圖鑑 (315)</button>
         <p id="lobby-error" class="error-text"></p>
       </div>
     </div>
@@ -37,27 +37,27 @@
     <div class="room-lobby-card">
       <div class="room-lobby-header">
         <div>
-          <h2>🏰 戰前大廳 — 房間：<span id="lobby-room-code" class="highlight">BOSS01</span></h2>
-          <p class="subtitle" style="margin:4px 0 0;">每職業擁有 55 件專屬裝備（20普/15稀/10史/10傳）＋40 件全職業通用裝備，善用【鄰近星號】與 [團隊連攜] 擊敗 Boss！</p>
+          <h2>程式測試 — 代碼：<span id="lobby-room-code" class="highlight">TEST01</span></h2>
+          <p class="subtitle" style="margin:4px 0 0;">各分類 55 項（20普/15稀/10史/10傳）＋40 項通用（共 315 項），支援鄰近星號與 [團隊連攜] 測試。</p>
         </div>
         <div class="lobby-header-actions">
-          <button id="btn-open-compendium-lobby" type="button" class="btn-compendium">📖 道具圖鑑 (315)</button>
-          <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">⚔️ 開始討伐</button>
+          <button id="btn-open-compendium-lobby" type="button" class="btn-compendium">📖 圖鑑 (315)</button>
+          <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">開始測試</button>
         </div>
       </div>
 
       <div class="lobby-section">
-        <h3>👥 房內已連線玩家（<span id="lobby-player-count">0</span> / 8）</h3>
+        <h3>已連線成員（<span id="lobby-player-count">0</span> / 8）</h3>
         <div id="lobby-players-list" class="lobby-players-grid"></div>
       </div>
 
       <div class="lobby-section">
-        <h3>🔥 選擇起始關卡（Boss 會週期性發動「覇體淨化」清除負面層數）</h3>
+        <h3>選擇測試階段（週期性發動「覇體淨化」清除負面層數）</h3>
         <div id="stage-select-grid" class="stage-select-grid"></div>
       </div>
 
       <div class="lobby-section">
-        <h3>🎭 選擇你的職業（點擊查看 55 件專屬道具池與 [團隊連攜] 核心）</h3>
+        <h3>選擇職業配置（點擊查看 55 件專屬項目與 [團隊連攜]）</h3>
         <div id="class-select-grid" class="class-select-grid"></div>
       </div>
 
@@ -253,7 +253,7 @@
     <div class="compendium-panel">
       <div class="compendium-header">
         <div>
-          <h2 id="compendium-title">📖 315 件神兵道具圖鑑</h2>
+          <h2 id="compendium-title">📖 項目圖鑑 (315)</h2>
           <div id="compendium-pool-stats" class="compendium-pool-stats"></div>
         </div>
         <button id="btn-close-compendium" type="button" class="btn-secondary btn-close-compendium" aria-label="關閉道具圖鑑">✕ 關閉 (ESC)</button>

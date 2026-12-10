@@ -576,8 +576,8 @@
   initClassCards();
 
   function connectAndJoin() {
-    const name = inputName.value.trim() || `勇者${Math.floor(Math.random() * 90 + 10)}`;
-    const room = inputRoom.value.trim().toUpperCase() || 'BOSS01';
+    const name = inputName.value.trim() || `User${Math.floor(Math.random() * 90 + 10)}`;
+    const room = inputRoom.value.trim().toUpperCase() || 'TEST01';
     lobbyError.textContent = '連線中...';
 
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -1207,7 +1207,7 @@
   function initCompendiumTabs() {
     if (!compendiumPoolTabsEl) return;
     const tabs = [
-      { id: 'all', label: `全部神兵 (${poolSummary.overall.total})` },
+      { id: 'all', label: `全部項目 (${poolSummary.overall.total})` },
       ...Object.values(CLASSES).map((c) => ({
         id: c.id,
         label: `${c.icon} ${c.name} (${(poolSummary.byPool[c.id] || {}).total || 0})`
@@ -1234,7 +1234,7 @@
       ? poolSummary.overall
       : (poolSummary.byPool[compendiumState.pool] || poolSummary.overall);
     const poolTitle = compendiumState.pool === 'all'
-      ? '全遊戲總計'
+      ? '資料總計'
       : compendiumState.pool === 'shared'
         ? '全職業共用池'
         : `${CLASSES[compendiumState.pool].name}專屬池`;
@@ -1810,7 +1810,7 @@
   // 支援 ?autostart=1 快速進入對戰（方便測試與快速試玩）
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get('autostart') === '1') {
-    inputName.value = urlParams.get('name') || '測試勇者';
+    inputName.value = urlParams.get('name') || 'User01';
     inputRoom.value = (urlParams.get('room') || `AUTO${Math.floor(Math.random() * 900 + 100)}`).toUpperCase();
     connectAndJoin();
     const autoStartTimer = setInterval(() => {

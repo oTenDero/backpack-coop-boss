@@ -1274,8 +1274,8 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'join') {
-      const nickname = String(msg.name || '').trim().slice(0, 16) || '冒險者';
-      const roomCode = String(msg.room || '').trim().toUpperCase().slice(0, 12) || 'BOSS01';
+      const nickname = String(msg.name || '').trim().slice(0, 16) || 'User';
+      const roomCode = String(msg.room || '').trim().toUpperCase().slice(0, 12) || 'TEST01';
 
       if (!rooms.has(roomCode)) rooms.set(roomCode, createRoom(roomCode));
       const room = rooms.get(roomCode);
