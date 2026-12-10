@@ -630,16 +630,18 @@
   }
 
   /**
-   * 繪製四大 Boss 立繪（優先顯示生成的二次元 Boss 立繪＋即時呼吸/受擊/蓄力警告魔法陣，onError 自動退回 SVG 備援）
+   * 繪製 8 大 Boss 與無盡循環頭目立繪（優先顯示生成的二次元 Boss 立繪＋即時呼吸/受擊/蓄力警告魔法陣，onError 自動退回 SVG 備援）
    */
   function drawBossPortrait(ctx, stageNum, w, h, anim = {}) {
     const t = (anim.time || 0) * 0.004;
     const breath = Math.sin(t) * 0.025;
     const charging = Boolean(anim.charging);
     const stunned = Boolean(anim.stunned);
+    const isEndless = Boolean(anim.isEndless);
     const hitFlash = anim.hitFlash || 0;
-    const src = GENERATED_ASSETS.bosses[stageNum] || GENERATED_ASSETS.bosses[1];
-    const managed = getManagedImage(src, getBossFallbackSvg(stageNum));
+    const baseStage = ((Math.max(1, Math.floor(Number(stageNum) || 1)) - 1) % 8) + 1;
+    const src = GENERATED_ASSETS.bosses[baseStage] || GENERATED_ASSETS.bosses[1];
+    const managed = getManagedImage(src, getBossFallbackSvg(baseStage));
 
     ctx.save();
     ctx.clearRect(0, 0, w, h);
@@ -659,8 +661,17 @@
       ctx.drawImage(managed.fallbackImg, -w / 2, -h / 2, w, h);
     } else {
       // 首次載入瞬間的漸層底
-      const fallbackColors = { 1: ['#ea580c', '#431407'], 2: ['#0284c7', '#082f49'], 3: ['#dc2626', '#450a0a'], 4: ['#9333ea', '#2e1065'] };
-      const [c1, c2] = fallbackColors[stageNum] || fallbackColors[1];
+      const fallbackColors = {
+        1: ['#ea580c', '#431407'],
+        2: ['#0284c7', '#082f49'],
+        3: ['#dc2626', '#450a0a'],
+        4: ['#9333ea', '#2e1065'],
+        5: ['#06b6d4', '#083344'],
+        6: ['#db2777', '#3b0764'],
+        7: ['#e11d48', '#4c0519'],
+        8: ['#eab308', '#2e1065']
+      };
+      const [c1, c2] = fallbackColors[baseStage] || fallbackColors[1];
       const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, w * 0.65);
       grad.addColorStop(0, c1);
       grad.addColorStop(1, c2);
@@ -668,6 +679,16 @@
       ctx.fillRect(-w / 2, -h / 2, w, h);
     }
     ctx.restore();
+
+    // 無盡循環強化頭目專屬紫金邊框光暈
+    if (isEndless && !charging) {
+      const ePulse = 0.65 + 0.35 * Math.sin(t * 2.4);
+      ctx.save();
+      ctx.strokeStyle = `rgba(232, 121, 249, ${ePulse})`;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+      ctx.restore();
+    }
 
     // Boss 蓄力大招時的紅紫脈動警示邊框與旋轉魔法陣光環
     if (charging) {

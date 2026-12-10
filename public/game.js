@@ -26,7 +26,7 @@
     getManagedImage,
     attachSafeImgFallback
   } = window.AnimeAssets;
-  const { STATUS_DEFS, STAGES, CLASSES, ITEM_DEFS, CLASS_ITEMS, SHARED_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
+  const { STATUS_DEFS, BASE_STAGE_COUNT, STAGES, resolveStageConfig, CLASSES, ITEM_DEFS, CLASS_ITEMS, SHARED_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
   const { drawItemGraphic, getItemSpriteDataUrl, drawBossPortrait, getChibiArchetype, hashString } = window.ItemSprites;
 
   const CELL_SIZE = 48;
@@ -534,23 +534,32 @@
 
   function initStageCards() {
     stageSelectGridEl.innerHTML = '';
-    for (const st of Object.values(STAGES)) {
+    const stageList = [];
+    for (let s = 1; s <= BASE_STAGE_COUNT; s++) {
+      stageList.push(resolveStageConfig(s));
+    }
+    // 額外提供第 9 關【無盡循環起點（+10%/關）】快速入口，也可從前 8 關一路打上無盡循環
+    stageList.push(resolveStageConfig(BASE_STAGE_COUNT + 1));
+
+    for (const st of stageList) {
       const card = document.createElement('div');
-      card.className = 'stage-card';
+      card.className = `stage-card ${st.isEndless ? 'is-endless-card' : ''}`;
       card.dataset.stage = String(st.stage);
 
+      const portraitStage = st.baseStage || st.stage;
       const bossImg = document.createElement('img');
       bossImg.className = 'stage-boss-img';
-      bossImg.src = GENERATED_ASSETS.bosses[st.stage] || getBossFallbackSvg(st.stage);
+      bossImg.src = GENERATED_ASSETS.bosses[portraitStage] || getBossFallbackSvg(portraitStage);
       bossImg.alt = `第 ${st.stage} 關 Boss：${st.name}`;
-      bossImg.style.borderColor = st.themeColor;
-      attachSafeImgFallback(bossImg, getBossFallbackSvg(st.stage));
+      bossImg.style.borderColor = st.isEndless ? '#e879f9' : st.themeColor;
+      attachSafeImgFallback(bossImg, getBossFallbackSvg(portraitStage));
 
+      const titlePrefix = st.isEndless ? `♾️ 無盡起點・第 ${st.stage} 關` : `第 ${st.stage} 關`;
       const info = document.createElement('div');
       info.className = 'stage-card-info';
       info.innerHTML = `
-        <div class="stage-card-title" style="color:${st.themeColor}">第 ${st.stage} 關：${st.name}</div>
-        <div class="stage-card-stats">HP ${st.hp} ｜ 攻 ${st.attackDamage} ｜ 淨化 ${st.cleanseInterval}s</div>
+        <div class="stage-card-title" style="color:${st.isEndless ? '#f0abfc' : st.themeColor}">${titlePrefix}：${st.name}</div>
+        <div class="stage-card-stats">HP ${st.hp.toLocaleString()} ｜ 攻 ${st.attackDamage} ｜ 淨化 ${st.cleanseInterval}s${st.isEndless ? ' ｜ 每關 +10%' : ''}</div>
         <div class="stage-card-desc">${st.traitDesc}</div>
       `;
 
@@ -1051,12 +1060,19 @@
     const { boss, team, metrics, tacticCooldowns } = gameState;
     const bossHpPct = boss.maxHp > 0 ? (boss.hp / boss.maxHp) * 100 : 0;
     const hasPhaseShield = (boss.phaseShield || 0) > 0;
-    document.getElementById('boss-stage-tag').textContent = `第${boss.stage}關`;
+    const stageTagEl = document.getElementById('boss-stage-tag');
+    if (boss.isEndless) {
+      stageTagEl.textContent = `♾️ 第${boss.stage}關 ×${Number(boss.scaleMultiplier || 1).toFixed(2)}`;
+      stageTagEl.classList.add('is-endless');
+    } else {
+      stageTagEl.textContent = `第${boss.stage}關`;
+      stageTagEl.classList.remove('is-endless');
+    }
     document.getElementById('boss-name').textContent = boss.name;
     document.getElementById('boss-phase').textContent = boss.stunTimer > 0
       ? `💫 暈眩 ${boss.stunTimer}s`
       : hasPhaseShield
-        ? `🛡️ 階段護盾 ${boss.phaseShield}`
+        ? `🛡️ 階段護盾 ${boss.phaseShield.toLocaleString()}`
         : `階段 ${boss.phase}`;
     document.getElementById('boss-hp-fill').style.width = `${bossHpPct}%`;
     if (bossPhaseShieldFillEl) {
@@ -1066,8 +1082,8 @@
       bossPhaseShieldFillEl.style.width = `${shPct}%`;
     }
     document.getElementById('boss-hp-text').textContent = hasPhaseShield
-      ? `🛡️ 階段護盾 ${boss.phaseShield} ｜ HP ${boss.hp} / ${boss.maxHp}`
-      : `${boss.hp} / ${boss.maxHp} (${Math.ceil(bossHpPct)}%)`;
+      ? `🛡️ 階段護盾 ${boss.phaseShield.toLocaleString()} ｜ HP ${boss.hp.toLocaleString()} / ${boss.maxHp.toLocaleString()}`
+      : `${boss.hp.toLocaleString()} / ${boss.maxHp.toLocaleString()} (${Math.ceil(bossHpPct)}%)`;
     document.getElementById('boss-atk-dmg').textContent = boss.attackDamage;
     document.getElementById('boss-atk-fill').style.width = `${Math.min(100, (boss.attackTimer / boss.attackInterval) * 100)}%`;
     document.getElementById('boss-cleanse-timer').textContent = `✨淨化: ${boss.cleanseIn}s`;
@@ -1092,9 +1108,11 @@
       chargeBox.classList.add('hidden');
     }
 
-    if (gameState.status === 'victory' && boss.stage < 4) {
+    if (gameState.status === 'victory') {
       btnNextStage.classList.remove('hidden');
-      btnNextStage.textContent = `🔥 挑戰第 ${boss.stage + 1} 關`;
+      btnNextStage.textContent = boss.stage >= BASE_STAGE_COUNT
+        ? `♾️ 挑戰第 ${boss.stage + 1} 關 (+10%)`
+        : `🔥 挑戰第 ${boss.stage + 1} 關`;
     } else {
       btnNextStage.classList.add('hidden');
     }
@@ -2480,10 +2498,11 @@
     updateScreenEffects(dt);
 
     if (gameState && gameState.status !== 'lobby') {
-      drawBossPortrait(bossPortraitCtx, gameState.boss.stage || 1, 84, 84, {
+      drawBossPortrait(bossPortraitCtx, gameState.boss.baseStage || gameState.boss.stage || 1, 84, 84, {
         time: now,
         charging: Boolean(gameState.boss.charging),
         stunned: gameState.boss.stunTimer > 0,
+        isEndless: Boolean(gameState.boss.isEndless),
         hitFlash: bossHitFlash
       });
       drawBoard(dt, now);

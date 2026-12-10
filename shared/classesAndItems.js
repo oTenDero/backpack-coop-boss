@@ -53,14 +53,17 @@
     scorch:     { id: 'scorch',     side: 'boss', name: '熾灼', icon: '☄️', color: '#fbbf24', desc: '每秒灼燒 層數×4 秘火傷害，可與【魔力共鳴】聯動超載' }
   };
 
-  // 4 大關卡設定（嚴禁 Boss 破壞或打亂玩家背包棋盤）
+  // 8 大基礎關卡頭目（逐關變強；嚴禁 Boss 破壞或打亂玩家背包棋盤）
+  const BASE_STAGE_COUNT = 8;
+  const ENDLESS_STAGE_GROWTH = 0.10; // 第 9 關起進入無盡循環，每一關比前一關固定強 10%
+
   const STAGES = {
     1: {
       stage: 1, name: '熔岩鍛造巨像', title: '重裝鋼鐵守衛', themeColor: '#f97316',
       startGold: 36, clearBonusGold: 28,
       hp: 6500, attackDamage: 24, attackInterval: 3.2, phaseInterval: 25, phaseAtkStep: 14,
       armorFlat: 2, regenPer3s: 0, staminaDrainInterval: 0, staminaDrainAmount: 0,
-      cleanseInterval: 20.0, cleanseRatio: 0.5,
+      cleanseInterval: 20.0, cleanseRatio: 0.50,
       chargeInterval: 20.0, chargeDuration: 6.0, chargeBaseNeeded: 140, chargePhaseStep: 50, chargeBigDamage: 65,
       traitDesc: '【重裝熔甲】減傷 2 點；每 20 秒施放「覇體淨化」清除 50% 負面層數。'
     },
@@ -69,7 +72,7 @@
       startGold: 75, clearBonusGold: 45,
       hp: 17500, attackDamage: 36, attackInterval: 2.6, phaseInterval: 25, phaseAtkStep: 18,
       armorFlat: 3, regenPer3s: 0, staminaDrainInterval: 12.0, staminaDrainAmount: 18,
-      cleanseInterval: 18.0, cleanseRatio: 0.6,
+      cleanseInterval: 18.0, cleanseRatio: 0.60,
       chargeInterval: 18.0, chargeDuration: 5.5, chargeBaseNeeded: 280, chargePhaseStep: 75, chargeBigDamage: 95,
       traitDesc: '【雷霆威壓】減傷 3 點；每 12 秒抽 18 體力；每 18 秒淨化 60% 負面層數。'
     },
@@ -87,11 +90,140 @@
       startGold: 190, clearBonusGold: 100,
       hp: 95000, attackDamage: 78, attackInterval: 2.0, phaseInterval: 25, phaseAtkStep: 32,
       armorFlat: 6, regenPer3s: 110, staminaDrainInterval: 10.0, staminaDrainAmount: 25,
-      cleanseInterval: 15.0, cleanseRatio: 0.7,
+      cleanseInterval: 15.0, cleanseRatio: 0.70,
       chargeInterval: 15.0, chargeDuration: 5.0, chargeBaseNeeded: 950, chargePhaseStep: 200, chargeBigDamage: 220,
       traitDesc: '【覇皇領域】減傷 6 點＋每 3 秒回血 110＋每 10 秒抽 25 體力＋每 15 秒淨化 70% 負面！'
+    },
+    5: {
+      stage: 5, name: '極霜冰晶女皇', title: '絕對零度霜后', themeColor: '#06b6d4',
+      startGold: 220, clearBonusGold: 120,
+      hp: 155000, attackDamage: 96, attackInterval: 2.0, phaseInterval: 24, phaseAtkStep: 38,
+      armorFlat: 8, regenPer3s: 0, staminaDrainInterval: 9.5, staminaDrainAmount: 30,
+      cleanseInterval: 14.0, cleanseRatio: 0.72,
+      chargeInterval: 14.5, chargeDuration: 5.0, chargeBaseNeeded: 1350, chargePhaseStep: 260, chargeBigDamage: 275,
+      traitDesc: '【極寒霜鎧】高減傷 8 點＋每 9.5 秒極寒抽體 30＋每 14 秒淨化 72% 負面！'
+    },
+    6: {
+      stage: 6, name: '深淵噬魂魔君', title: '暗界冥火暴君', themeColor: '#ec4899',
+      startGold: 250, clearBonusGold: 140,
+      hp: 240000, attackDamage: 118, attackInterval: 1.9, phaseInterval: 24, phaseAtkStep: 46,
+      armorFlat: 10, regenPer3s: 210, staminaDrainInterval: 10.0, staminaDrainAmount: 26,
+      cleanseInterval: 13.5, cleanseRatio: 0.74,
+      chargeInterval: 14.0, chargeDuration: 4.8, chargeBaseNeeded: 1850, chargePhaseStep: 340, chargeBigDamage: 340,
+      traitDesc: '【深淵噬生】減傷 10 點＋每 3 秒噬魂回血 210（腐化減半）＋抽體 26＋每 13.5 秒淨化 74%！'
+    },
+    7: {
+      stage: 7, name: '緋月蒼穹吸血姬', title: '紅月血族真祖', themeColor: '#f43f5e',
+      startGold: 290, clearBonusGold: 165,
+      hp: 360000, attackDamage: 142, attackInterval: 1.75, phaseInterval: 23, phaseAtkStep: 56,
+      armorFlat: 12, regenPer3s: 290, staminaDrainInterval: 9.0, staminaDrainAmount: 32,
+      cleanseInterval: 13.0, cleanseRatio: 0.76,
+      chargeInterval: 13.5, chargeDuration: 4.6, chargeBaseNeeded: 2500, chargePhaseStep: 440, chargeBigDamage: 415,
+      traitDesc: '【緋月血宴】超高速 1.75s 連擊＋減傷 12＋每 3 秒回血 290＋每 9 秒抽體 32＋每 13 秒淨化 76%！'
+    },
+    8: {
+      stage: 8, name: '虛空創世神機', title: '天穹星律聖機', themeColor: '#eab308',
+      startGold: 340, clearBonusGold: 200,
+      hp: 520000, attackDamage: 170, attackInterval: 1.65, phaseInterval: 22, phaseAtkStep: 68,
+      armorFlat: 14, regenPer3s: 380, staminaDrainInterval: 8.5, staminaDrainAmount: 36,
+      cleanseInterval: 12.0, cleanseRatio: 0.78,
+      chargeInterval: 13.0, chargeDuration: 4.5, chargeBaseNeeded: 3300, chargePhaseStep: 560, chargeBigDamage: 500,
+      traitDesc: '【創世終律】減傷 14 點＋每 3 秒修復 380＋每 8.5 秒抽體 36＋每 12 秒淨化 78% 負面！'
     }
   };
+
+  /**
+   * 取得任意關卡數的 Boss 設定：
+   * - 第 1~8 關：8 大獨特頭目逐關遞增
+   * - 第 9 關起（無限循環）：依序循環 1~8 號頭目外觀與機制，但以第 8 關為基準每關嚴格疊乘 +10%（1.10^n）
+   */
+  function resolveStageConfig(stageNum) {
+    const stage = Math.max(1, Math.floor(Number(stageNum) || 1));
+    if (stage <= BASE_STAGE_COUNT) {
+      const base = STAGES[stage] || STAGES[1];
+      return {
+        ...base,
+        stage,
+        baseStage: stage,
+        loopCycle: 0,
+        endlessStep: 0,
+        scaleMultiplier: 1.0,
+        isEndless: false
+      };
+    }
+
+    const endlessStep = stage - BASE_STAGE_COUNT;
+    const baseStage = ((stage - 1) % BASE_STAGE_COUNT) + 1;
+    const loopCycle = Math.floor((stage - 1) / BASE_STAGE_COUNT);
+    const baseCfg = STAGES[baseStage] || STAGES[1];
+    const anchor = STAGES[BASE_STAGE_COUNT];
+    const scaleMultiplier = Math.pow(1 + ENDLESS_STAGE_GROWTH, endlessStep);
+
+    const hp = Math.round(anchor.hp * scaleMultiplier);
+    const attackDamage = Math.round(anchor.attackDamage * scaleMultiplier);
+    const phaseAtkStep = Math.round(anchor.phaseAtkStep * scaleMultiplier);
+    const armorFlat = Math.round(anchor.armorFlat * Math.pow(1.05, endlessStep));
+    const regenPer3s = baseCfg.regenPer3s > 0
+      ? Math.round(Math.max(baseCfg.regenPer3s, anchor.regenPer3s * 0.72) * scaleMultiplier)
+      : 0;
+    const staminaDrainInterval = baseCfg.staminaDrainInterval;
+    const staminaDrainAmount = baseCfg.staminaDrainAmount > 0
+      ? Math.min(60, Math.round(Math.max(baseCfg.staminaDrainAmount, 28) * Math.pow(1.03, endlessStep)))
+      : 0;
+    const attackInterval = Math.max(
+      1.35,
+      Number((Math.min(baseCfg.attackInterval, anchor.attackInterval) - Math.min(0.3, endlessStep * 0.015)).toFixed(2))
+    );
+    const cleanseInterval = Math.max(
+      10.0,
+      Number((Math.min(baseCfg.cleanseInterval, anchor.cleanseInterval) - Math.min(2.0, endlessStep * 0.1)).toFixed(1))
+    );
+    const cleanseRatio = Math.min(
+      0.85,
+      Number((Math.max(baseCfg.cleanseRatio, anchor.cleanseRatio) + Math.min(0.07, endlessStep * 0.005)).toFixed(2))
+    );
+    const chargeInterval = Math.max(11.0, Number((anchor.chargeInterval - Math.min(2.0, endlessStep * 0.1)).toFixed(1)));
+    const chargeDuration = Math.max(4.0, Number((anchor.chargeDuration - Math.min(0.5, endlessStep * 0.03)).toFixed(2)));
+    const chargeBaseNeeded = Math.round(anchor.chargeBaseNeeded * scaleMultiplier);
+    const chargePhaseStep = Math.round(anchor.chargePhaseStep * scaleMultiplier);
+    const chargeBigDamage = Math.round(anchor.chargeBigDamage * scaleMultiplier);
+
+    const traitParts = [`減傷 ${armorFlat}`];
+    if (regenPer3s > 0) traitParts.push(`每 3 秒回血 ${regenPer3s}`);
+    if (staminaDrainAmount > 0) traitParts.push(`每 ${staminaDrainInterval} 秒抽體 ${staminaDrainAmount}`);
+    traitParts.push(`每 ${cleanseInterval} 秒淨化 ${Math.round(cleanseRatio * 100)}%`);
+
+    return {
+      stage,
+      baseStage,
+      loopCycle,
+      endlessStep,
+      scaleMultiplier: Number(scaleMultiplier.toFixed(4)),
+      isEndless: true,
+      name: `【無盡+${loopCycle}】${baseCfg.name}`,
+      title: `${baseCfg.title}・循環強化`,
+      themeColor: baseCfg.themeColor,
+      startGold: anchor.startGold + endlessStep * 12,
+      clearBonusGold: anchor.clearBonusGold + endlessStep * 15,
+      hp,
+      attackDamage,
+      attackInterval,
+      phaseInterval: anchor.phaseInterval,
+      phaseAtkStep,
+      armorFlat,
+      regenPer3s,
+      staminaDrainInterval,
+      staminaDrainAmount,
+      cleanseInterval,
+      cleanseRatio,
+      chargeInterval,
+      chargeDuration,
+      chargeBaseNeeded,
+      chargePhaseStep,
+      chargeBigDamage,
+      traitDesc: `【無盡循環 Lv.${endlessStep}｜強度 ×${scaleMultiplier.toFixed(2)}（每關 +10%）】${traitParts.join('＋')}！`
+    };
+  }
 
   // 5 大職業（各自擁有高度辨識度的核心詞條與不可替代的團隊連攜定位）
   const CLASSES = {
@@ -282,7 +414,10 @@
 
   return {
     STATUS_DEFS,
+    BASE_STAGE_COUNT,
+    ENDLESS_STAGE_GROWTH,
     STAGES,
+    resolveStageConfig,
     CLASSES,
     RARITY_ORDER,
     RARITY_DEFS,

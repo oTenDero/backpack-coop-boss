@@ -405,3 +405,45 @@ test('Room Chat & Anime Stickers (Miku, Yumeko, Remilia): catalog integrity, san
   assert.equal(limiter.allow('p2', 2500).ok, true, 'rate limits are isolated per player');
   assert.equal(limiter.allow('p1', 4200).ok, true, 'recovers after burst window passes');
 });
+
+test('8 unique escalating Boss stages + infinite endless loop (+10% stronger every stage)', () => {
+  const { BASE_STAGE_COUNT, ENDLESS_STAGE_GROWTH, STAGES, resolveStageConfig } = require('./classesAndItems');
+  const { getPersonalStartGold, getBossMilestonePersonalGold, getStageClearPersonalGold } = require('./gameRules');
+
+  assert.equal(BASE_STAGE_COUNT, 8);
+  assert.equal(ENDLESS_STAGE_GROWTH, 0.10);
+  assert.equal(Object.keys(STAGES).length, 8);
+
+  // Stages 1..8 must strictly get stronger every stage
+  for (let s = 2; s <= 8; s++) {
+    const prev = resolveStageConfig(s - 1);
+    const cur = resolveStageConfig(s);
+    assert.equal(cur.isEndless, false);
+    assert.equal(cur.baseStage, s);
+    assert.ok(cur.hp > prev.hp, `Stage ${s} HP (${cur.hp}) must exceed Stage ${s - 1} (${prev.hp})`);
+    assert.ok(cur.attackDamage > prev.attackDamage, `Stage ${s} ATK must exceed Stage ${s - 1}`);
+  }
+
+  // Stage 9+ cycles Bosses 1..8 while scaling strictly +10% stronger than the previous stage
+  for (let s = 9; s <= 25; s++) {
+    const prev = resolveStageConfig(s - 1);
+    const cur = resolveStageConfig(s);
+    const expectedBase = ((s - 1) % 8) + 1;
+    const expectedCycle = Math.floor((s - 1) / 8);
+    assert.equal(cur.isEndless, true);
+    assert.equal(cur.baseStage, expectedBase);
+    assert.equal(cur.loopCycle, expectedCycle);
+    assert.equal(cur.endlessStep, s - 8);
+
+    const hpRatio = cur.hp / prev.hp;
+    const atkRatio = cur.attackDamage / prev.attackDamage;
+    assert.ok(hpRatio >= 1.095 && hpRatio <= 1.105, `Stage ${s} HP ratio should be ~1.10x, got ${hpRatio}`);
+    assert.ok(atkRatio >= 1.09 && atkRatio <= 1.11, `Stage ${s} ATK ratio should be ~1.10x, got ${atkRatio}`);
+  }
+
+  // Personal gold scaling works cleanly past Stage 4 into Stage 8 & Endless
+  assert.ok(getPersonalStartGold(8) > getPersonalStartGold(4));
+  assert.ok(getBossMilestonePersonalGold(8) > getBossMilestonePersonalGold(4));
+  assert.ok(getStageClearPersonalGold(10) > getStageClearPersonalGold(8));
+});
+

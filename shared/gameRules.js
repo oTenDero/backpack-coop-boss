@@ -700,13 +700,13 @@
   };
 
   function getPersonalStartGold(stageNum = 1) {
-    const st = Math.max(1, Math.min(4, Math.floor(Number(stageNum) || 1)));
-    return PERSONAL_GOLD_CONFIG.baseStartGold + st * PERSONAL_GOLD_CONFIG.startGoldPerStage;
+    const st = Math.max(1, Math.floor(Number(stageNum) || 1));
+    return Math.min(90, PERSONAL_GOLD_CONFIG.baseStartGold + st * PERSONAL_GOLD_CONFIG.startGoldPerStage);
   }
 
   /**
    * 依據 Boss 最大血量與房內人數計算「每 1 個人金幣所需傷害量」，
-   * 讓 1~8 人與 1~4 關（6500 ~ 95000 HP）每名玩家打完一場都能穩定獲得約 130~210 獨立金幣
+   * 讓 1~8 人與第 1~8 關及無盡循環每名玩家打完一場都能穩定獲得約 130~220 獨立金幣
    */
   function computeDamagePerPersonalGold(bossMaxHp, playerCount = 1) {
     const hp = Math.max(1000, Number(bossMaxHp) || 6500);
@@ -716,13 +716,13 @@
   }
 
   function getBossMilestonePersonalGold(stageNum = 1) {
-    const st = Math.max(1, Math.min(4, Math.floor(Number(stageNum) || 1)));
-    return 5 + st * 2; // 第1關 7g / 10%、第2關 9g、第3關 11g、第4關 13g（每人獨立）
+    const st = Math.max(1, Math.floor(Number(stageNum) || 1));
+    return Math.min(35, 5 + st * 2); // 第1~8關 7g~21g / 10%，無盡循環最高 35g（每人獨立）
   }
 
   function getStageClearPersonalGold(stageNum = 1) {
-    const st = Math.max(1, Math.min(4, Math.floor(Number(stageNum) || 1)));
-    return PERSONAL_GOLD_CONFIG.stageClearBase + st * PERSONAL_GOLD_CONFIG.stageClearPerStage;
+    const st = Math.max(1, Math.floor(Number(stageNum) || 1));
+    return Math.min(96, PERSONAL_GOLD_CONFIG.stageClearBase + st * PERSONAL_GOLD_CONFIG.stageClearPerStage);
   }
 
   // ==================== 團隊共用資源【混沌星塵 (Chaos Dust)】與【命運大輪盤】 ====================

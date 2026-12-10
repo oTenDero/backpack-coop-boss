@@ -2761,3 +2761,22 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   }
 }
 
+/* ==================== 8 大頭目與無盡循環（+10%/關）卡片與徽章 ==================== */
+.stage-card.is-endless-card {
+  grid-column: 1 / -1;
+  background: linear-gradient(135deg, rgba(46, 16, 101, 0.72), rgba(24, 14, 48, 0.92));
+  border-color: rgba(217, 70, 239, 0.58);
+  box-shadow: inset 0 0 18px rgba(192, 132, 252, 0.16);
+}
+.stage-card.is-endless-card.selected,
+.stage-card.is-endless-card:hover {
+  border-color: #f0abfc;
+  box-shadow: 0 0 20px rgba(217, 70, 239, 0.42), inset 0 0 20px rgba(240, 171, 252, 0.22);
+}
+.stage-tag.is-endless {
+  background: linear-gradient(135deg, #9333ea, #c026d3);
+  border: 1px solid #f5d0fe;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(217, 70, 239, 0.6);
+}
+

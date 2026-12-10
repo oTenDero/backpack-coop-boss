@@ -6,7 +6,11 @@
       1: '/src/assets/images/boss_lava_empress_1796867193615.jpg',
       2: '/src/assets/images/boss_storm_queen_1796867193240.jpg',
       3: '/src/assets/images/boss_phoenix_maiden_1796867193981.jpg',
-      4: '/src/assets/images/boss_starlight_dragon_1796867195082.jpg'
+      4: '/src/assets/images/boss_starlight_dragon_1796867195082.jpg',
+      5: '/src/assets/images/boss_frost_empress_1796891855085.jpg',
+      6: '/src/assets/images/boss_abyss_overlord_1796891856482.jpg',
+      7: '/src/assets/images/boss_crimson_valkyrie_1796891860561.jpg',
+      8: '/src/assets/images/boss_void_seraph_1796891858383.jpg'
     },
     // 從五人二次元戰隊主視覺精準對應五位職業少女頭像區域（object-position / 裁切座標）
     classAvatars: {
@@ -220,17 +224,22 @@
   }
 
   /**
-   * 四大 Boss 備援 SVG（onError 時絕不破圖）
+   * 8 大 Boss 備援 SVG（支援無盡循環取模對應，onError 時絕不破圖）
    */
   function getBossFallbackSvg(stageNum) {
-    if (bossFallbackCache.has(stageNum)) return bossFallbackCache.get(stageNum);
+    const baseStage = ((Math.max(1, Math.floor(Number(stageNum) || 1)) - 1) % 8) + 1;
+    if (bossFallbackCache.has(baseStage)) return bossFallbackCache.get(baseStage);
     const themes = {
       1: { c1: '#ea580c', c2: '#431407', eye: '#fef08a', symbol: '🔥' },
       2: { c1: '#0284c7', c2: '#082f49', eye: '#7dd3fc', symbol: '⚡' },
       3: { c1: '#dc2626', c2: '#450a0a', eye: '#fde047', symbol: '☀️' },
-      4: { c1: '#9333ea', c2: '#2e1065', eye: '#f43f5e', symbol: '🐉' }
+      4: { c1: '#9333ea', c2: '#2e1065', eye: '#f43f5e', symbol: '🐉' },
+      5: { c1: '#06b6d4', c2: '#083344', eye: '#a5f3fc', symbol: '❄️' },
+      6: { c1: '#db2777', c2: '#3b0764', eye: '#f472b6', symbol: '💀' },
+      7: { c1: '#e11d48', c2: '#4c0519', eye: '#fda4af', symbol: '🌙' },
+      8: { c1: '#eab308', c2: '#2e1065', eye: '#fef08a', symbol: '✦' }
     };
-    const t = themes[stageNum] || themes[1];
+    const t = themes[baseStage] || themes[1];
     const svg = `
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 84">
         <defs>
@@ -247,7 +256,7 @@
       </svg>
     `;
     const url = svgToDataUri(svg);
-    bossFallbackCache.set(stageNum, url);
+    bossFallbackCache.set(baseStage, url);
     return url;
   }
 
@@ -285,8 +294,8 @@
     };
   }
 
-  // 立即預載 4 張 Boss 立繪、1 張戰隊主視覺與 3 張指引角色立繪
-  for (let st = 1; st <= 4; st++) {
+  // 立即預載 8 張 Boss 立繪、1 張戰隊主視覺與 3 張指引角色立繪
+  for (let st = 1; st <= 8; st++) {
     getManagedImage(GENERATED_ASSETS.bosses[st], getBossFallbackSvg(st));
   }
   getManagedImage(GENERATED_ASSETS.loginBanner, getClassFallbackSvg('ranger'));

@@ -52,7 +52,9 @@ const {
   rollChaosMutation
 } = require('./shared/gameRules');
 const {
+  BASE_STAGE_COUNT,
   STAGES,
+  resolveStageConfig,
   CLASSES,
   ITEM_DEFS,
   CLASS_ITEMS_BY_RARITY,
@@ -217,9 +219,15 @@ const genId = () => `e_${nextEntityId++}`;
 const rooms = new Map();
 
 function buildBossForStage(stageNum) {
-  const cfg = STAGES[stageNum] || STAGES[1];
+  const cfg = resolveStageConfig(stageNum);
   return {
     stage: cfg.stage,
+    baseStage: cfg.baseStage,
+    loopCycle: cfg.loopCycle,
+    endlessStep: cfg.endlessStep,
+    scaleMultiplier: cfg.scaleMultiplier,
+    isEndless: cfg.isEndless,
+    themeColor: cfg.themeColor,
     name: cfg.name,
     title: cfg.title,
     traitDesc: cfg.traitDesc,
@@ -241,6 +249,16 @@ function buildBossForStage(stageNum) {
     chargeTimer: cfg.chargeInterval * 0.65,
     charging: null
   };
+}
+
+function buildVictoryBannerText(boss) {
+  if (boss.stage === BASE_STAGE_COUNT) {
+    return `🏆 傳說制霸！全隊通關全部 ${BASE_STAGE_COUNT} 大頭目！點擊「挑戰第 ${boss.stage + 1} 關」進入【無盡循環】模式（每關 +10% 強化）！`;
+  }
+  if (boss.isEndless) {
+    return `🔥 突破無盡第 ${boss.stage} 關 ${boss.name}！可點擊「挑戰第 ${boss.stage + 1} 關（再強 +10%）」持續刷新紀錄！`;
+  }
+  return `🎉 擊敗第 ${boss.stage} 關【${boss.name}】！可點擊「挑戰第 ${boss.stage + 1} 關」繼續迎戰更強頭目！`;
 }
 
 function createRoom(code) {
@@ -427,7 +445,7 @@ function cleanseBossDebuffs(room, ratio, reasonText) {
 }
 
 function startBattle(room, stageNum = room.selectedStage) {
-  const cfg = STAGES[stageNum] || STAGES[1];
+  const cfg = resolveStageConfig(stageNum);
   room.selectedStage = cfg.stage;
   room.status = 'playing';
   room.paused = false;
@@ -455,8 +473,10 @@ function startBattle(room, stageNum = room.selectedStage) {
   refreshStaminaProfile(room);
   room.metrics = { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] };
   const startGold = getPersonalStartGold(cfg.stage);
+  const endlessTag = cfg.isEndless ? `（無盡循環 ×${cfg.scaleMultiplier.toFixed(2)}）` : '';
+  const bossTitle = cfg.isEndless ? cfg.name : `【${cfg.name}】`;
   room.pendingEvents = [
-    { type: 'banner', text: `第 ${cfg.stage} 關開始！迎戰【${cfg.name}】｜每人起始 ${startGold}💰・團隊混沌星塵 ${room.chaosDust}/${CHAOS_DUST_CONFIG.max}` }
+    { type: 'banner', text: `第 ${cfg.stage} 關開始！迎戰 ${bossTitle}${endlessTag}｜每人起始 ${startGold}💰・團隊混沌星塵 ${room.chaosDust}/${CHAOS_DUST_CONFIG.max}` }
   ];
 
   const bossHpPct = getBossHpPercent(room);
@@ -472,8 +492,7 @@ function startBattle(room, stageNum = room.selectedStage) {
 
 function advanceNextStage(room) {
   const nextNum = room.boss.stage + 1;
-  const cfg = STAGES[nextNum];
-  if (!cfg) return;
+  const cfg = resolveStageConfig(nextNum);
 
   const bonus = getStageClearPersonalGold(room.boss.stage);
 
@@ -512,7 +531,9 @@ function advanceNextStage(room) {
   room.pendingEvents = [
     {
       type: 'banner',
-      text: `🔥 進入第 ${nextNum} 關【${cfg.name}】（HP ${cfg.hp}）！每人獲得 +${bonus}💰 個人賞金、團隊 +1 混沌星塵！`
+      text: cfg.isEndless
+        ? `♾️ 進入無盡第 ${nextNum} 關【${cfg.name}】（強度 ×${cfg.scaleMultiplier.toFixed(2)}・HP ${cfg.hp}）！每人 +${bonus}💰、團隊 +1 星塵！`
+        : `🔥 進入第 ${nextNum} 關【${cfg.name}】（HP ${cfg.hp}）！每人獲得 +${bonus}💰 個人賞金、團隊 +1 混沌星塵！`
     }
   ];
 }
@@ -928,7 +949,7 @@ function tickRoom(room) {
   if (room.players.size === 0) return;
 
   if (room.status === 'playing' && !room.paused) {
-    const stageCfg = STAGES[room.boss.stage] || STAGES[1];
+    const stageCfg = resolveStageConfig(room.boss.stage);
     room.elapsedTime += DT;
 
     // 1. 每位玩家獨立被動低保金幣與戰術指令冷卻
@@ -1291,12 +1312,9 @@ function tickRoom(room) {
 
         if (room.boss.hp <= 0) {
           room.status = 'victory';
-          const isFinal = room.boss.stage >= 4;
           room.pendingEvents.push({
             type: 'banner',
-            text: isFinal
-              ? '🏆 傳說達成！全隊制霸第 4 關【星穹終焉龍皇】！'
-              : `🎉 擊敗第 ${room.boss.stage} 關【${room.boss.name}】！可點擊「挑戰下一關」繼續！`
+            text: buildVictoryBannerText(room.boss)
           });
           break;
         }
@@ -1306,12 +1324,9 @@ function tickRoom(room) {
     // 9. 檢查是否因 DoT / 反傷 / 血蝕擊殺 Boss
     if (room.status === 'playing' && room.boss.hp <= 0) {
       room.status = 'victory';
-      const isFinal = room.boss.stage >= 4;
       room.pendingEvents.push({
         type: 'banner',
-        text: isFinal
-          ? '🏆 傳說達成！全隊制霸第 4 關【星穹終焉龍皇】！'
-          : `🎉 擊敗第 ${room.boss.stage} 關【${room.boss.name}】！可點擊「挑戰下一關」繼續！`
+        text: buildVictoryBannerText(room.boss)
       });
     }
 
@@ -1373,12 +1388,9 @@ function tickRoom(room) {
 
         if (room.boss.hp <= 0) {
           room.status = 'victory';
-          const isFinal = room.boss.stage >= 4;
           room.pendingEvents.push({
             type: 'banner',
-            text: isFinal
-              ? '🏆 傳說達成！全隊制霸第 4 關【星穹終焉龍皇】！'
-              : `🎉 擊敗第 ${room.boss.stage} 關【${room.boss.name}】！可點擊「挑戰下一關」繼續！`
+            text: buildVictoryBannerText(room.boss)
           });
         } else if (room.team.hp <= 0) {
           room.status = 'defeat';
@@ -1388,7 +1400,7 @@ function tickRoom(room) {
     }
   }
 
-  const stageCfg = STAGES[room.boss.stage] || STAGES[1];
+  const stageCfg = resolveStageConfig(room.boss.stage);
   const staminaProfile = refreshStaminaProfile(room);
   const shopOdds = getShopRarityOdds(getBossHpPercent(room));
   const sharedState = {
@@ -1422,6 +1434,12 @@ function tickRoom(room) {
     },
     boss: {
       stage: room.boss.stage,
+      baseStage: room.boss.baseStage || ((room.boss.stage - 1) % BASE_STAGE_COUNT) + 1,
+      loopCycle: room.boss.loopCycle || 0,
+      endlessStep: room.boss.endlessStep || 0,
+      scaleMultiplier: room.boss.scaleMultiplier || 1,
+      isEndless: Boolean(room.boss.isEndless),
+      themeColor: room.boss.themeColor || stageCfg.themeColor,
       name: room.boss.name,
       title: room.boss.title,
       traitDesc: room.boss.traitDesc,
@@ -1589,8 +1607,8 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'select_stage') {
-      const st = Number(msg.stage);
-      if (STAGES[st] && currentRoom.status === 'lobby') {
+      const st = Math.floor(Number(msg.stage));
+      if (Number.isFinite(st) && st >= 1 && st <= BASE_STAGE_COUNT + 1 && currentRoom.status === 'lobby') {
         currentRoom.selectedStage = st;
       }
       return;
@@ -1607,7 +1625,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'next_stage') {
-      if (currentRoom.status === 'victory' && currentRoom.boss.stage < 4) {
+      if (currentRoom.status === 'victory') {
         advanceNextStage(currentRoom);
       }
       return;
