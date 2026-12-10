@@ -1,9 +1,34 @@
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const express = require('express');
 const WebSocket = require('ws');
 
-const GiIconsPkg = require('react-icons/gi');
+function loadGiIconsPkg() {
+  try {
+    return require('react-icons/gi');
+  } catch (err) {
+    // 備援：若部署環境缺少 peerDependency，仍可直接從 react-icons/gi 檔案解析 SVG 路徑避免伺服器崩潰
+    try {
+      const giEntry = require.resolve('react-icons/gi');
+      const code = fs.readFileSync(giEntry, 'utf8');
+      const shim = {};
+      const re = /module\.exports\.(\w+)\s*=\s*function\s+\w+\s*\(props\)\s*\{\s*return\s+GenIcon\(([\s\S]*?)\)\(props\);\s*\};/g;
+      let m;
+      while ((m = re.exec(code)) !== null) {
+        const iconName = m[1];
+        const jsonTree = m[2];
+        shim[iconName] = { __rawTree: jsonTree };
+      }
+      return shim;
+    } catch {
+      console.warn('[GiIcons] Failed to load react-icons/gi, using GiCube fallback:', err.message);
+      return {};
+    }
+  }
+}
+
+const GiIconsPkg = loadGiIconsPkg();
 const StatPipeline = require('./shared/statPipeline');
 const {
   REGISTERED_GI_ICONS,
@@ -42,15 +67,22 @@ const {
 } = require('./shared/chatStickers');
 
 function extractGiSvgData(iconFn) {
-  if (typeof iconFn !== 'function') return null;
-  const src = iconFn.toString();
-  const startToken = 'GenIcon(';
-  const startIdx = src.indexOf(startToken);
-  if (startIdx === -1) return null;
-  const endIdx = src.lastIndexOf(')(props)');
-  if (endIdx <= startIdx) return null;
+  let jsonStr = null;
+  if (iconFn && typeof iconFn === 'object' && typeof iconFn.__rawTree === 'string') {
+    jsonStr = iconFn.__rawTree;
+  } else if (typeof iconFn === 'function') {
+    const src = iconFn.toString();
+    const startToken = 'GenIcon(';
+    const startIdx = src.indexOf(startToken);
+    if (startIdx === -1) return null;
+    const endIdx = src.lastIndexOf(')(props)');
+    if (endIdx <= startIdx) return null;
+    jsonStr = src.slice(startIdx + startToken.length, endIdx);
+  } else {
+    return null;
+  }
   try {
-    const tree = JSON.parse(src.slice(startIdx + startToken.length, endIdx));
+    const tree = JSON.parse(jsonStr);
     const paths = [];
     const walk = (node) => {
       if (!node || typeof node !== 'object') return;
