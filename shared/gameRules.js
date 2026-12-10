@@ -688,41 +688,113 @@
     };
   }
 
-  // ==================== 玩家獨立金幣經濟（依 Boss 血量與團隊人數／DPS 平衡） ====================
+  // ==================== 玩家獨立金幣經濟（約原數值 30%，強化前期佈局策略） ====================
   const PERSONAL_GOLD_CONFIG = {
-    baseStartGold: 28,
-    startGoldPerStage: 2,          // 第1關 30g、第2關 32g、第3關 34g、第4關 36g（每人獨立）
-    basePassivePerSec: 1.2,        // 每位玩家基礎低保每秒 +1.2g（防坦克/奶媽沒錢）
+    baseStartGold: 10,
+    startGoldPerStage: 1,          // 第1關 11g、第2關 12g、...、第8關 18g（每人獨立，約原 30%）
+    basePassivePerSec: 0.35,       // 每位玩家基礎低保每秒 +0.35g（防坦克/奶媽沒錢）
     milestoneStepPct: 10,          // Boss 每掉 10% 血量全體各自發放賞金
-    chargeInterruptBonus: 6,       // 打斷 Boss 蓄力每位玩家 +6g
-    stageClearBase: 18,            // 過關每人基礎賞金
-    stageClearPerStage: 6          // 過關賞金隨關卡遞增（24/30/36/42）
+    chargeInterruptBonus: 2,       // 打斷 Boss 蓄力每位玩家 +2g
+    stageClearBase: 6,             // 過關每人基礎賞金
+    stageClearPerStage: 2          // 過關賞金隨關卡遞增（8/10/12/14... 上限 30g）
   };
 
   function getPersonalStartGold(stageNum = 1) {
     const st = Math.max(1, Math.floor(Number(stageNum) || 1));
-    return Math.min(90, PERSONAL_GOLD_CONFIG.baseStartGold + st * PERSONAL_GOLD_CONFIG.startGoldPerStage);
+    return Math.min(32, PERSONAL_GOLD_CONFIG.baseStartGold + st * PERSONAL_GOLD_CONFIG.startGoldPerStage);
   }
 
   /**
    * 依據 Boss 最大血量與房內人數計算「每 1 個人金幣所需傷害量」，
-   * 讓 1~8 人與第 1~8 關及無盡循環每名玩家打完一場都能穩定獲得約 130~220 獨立金幣
+   * 讓每場戰鬥傷害折算約 28 金幣（約原 95 金幣之 30%），避免前期過早滿版
    */
   function computeDamagePerPersonalGold(bossMaxHp, playerCount = 1) {
     const hp = Math.max(1000, Number(bossMaxHp) || 6500);
     const players = Math.max(1, Math.min(8, Number(playerCount) || 1));
-    // 目標：Boss 整條血量透過 DPS 傷害約轉換為每位玩家 ~95 金幣（其餘靠 10% 里程碑 + 被動低保）
-    return Math.max(28, Math.round((hp / 95) * Math.pow(players, 0.25)));
+    return Math.max(80, Math.round((hp / 28) * Math.pow(players, 0.25)));
   }
 
   function getBossMilestonePersonalGold(stageNum = 1) {
     const st = Math.max(1, Math.floor(Number(stageNum) || 1));
-    return Math.min(35, 5 + st * 2); // 第1~8關 7g~21g / 10%，無盡循環最高 35g（每人獨立）
+    return Math.min(10, 2 + Math.floor((st - 1) / 2)); // 第1~2關 2g、3~4關 3g、5~6關 4g、7~8關 5g，上限 10g
   }
 
   function getStageClearPersonalGold(stageNum = 1) {
     const st = Math.max(1, Math.floor(Number(stageNum) || 1));
-    return Math.min(96, PERSONAL_GOLD_CONFIG.stageClearBase + st * PERSONAL_GOLD_CONFIG.stageClearPerStage);
+    return Math.min(30, PERSONAL_GOLD_CONFIG.stageClearBase + st * PERSONAL_GOLD_CONFIG.stageClearPerStage);
+  }
+
+  // ==================== 後期滿版金幣消耗：個人裝備淬鍊（遞減微幅強化 + 全隊護盾） ====================
+  const GOLD_UPGRADE_CONFIG = {
+    baseCost: 12,
+    costStep: 6,                   // Lv.1=12g, Lv.2=18g, Lv.3=24g, Lv.4=30g...
+    maxPowerBonus: 0.40,           // 最高 +40% 個人裝備效能（傷害/護盾/治療）
+    maxHasteBonus: 0.20,           // 最高 +20% 個人裝備冷卻速度
+    teamShieldPerUpgrade: 12       // 每次淬鍊額外為全隊補充 +12 即時護盾
+  };
+
+  function getGoldUpgradeCost(currentLevel = 0) {
+    const lvl = Math.max(0, Math.floor(Number(currentLevel) || 0));
+    return GOLD_UPGRADE_CONFIG.baseCost + lvl * GOLD_UPGRADE_CONFIG.costStep;
+  }
+
+  /**
+   * 個人裝備淬鍊收益採三段遞減，確保滿版後花錢有感但絕不失衡：
+   * - Lv.1~5：每級 +3% 效能 / +1.5% 攻速
+   * - Lv.6~10：每級 +2% 效能 / +1.0% 攻速
+   * - Lv.11+：每級 +1% 效能 / +0.5% 攻速（硬上限 +40% 效能 / +20% 攻速）
+   */
+  function getGoldUpgradeBonus(level = 0) {
+    const lvl = Math.max(0, Math.floor(Number(level) || 0));
+    const t1 = Math.min(lvl, 5);
+    const t2 = Math.min(Math.max(0, lvl - 5), 5);
+    const t3 = Math.max(0, lvl - 10);
+
+    const rawPower = t1 * 0.03 + t2 * 0.02 + t3 * 0.01;
+    const rawHaste = t1 * 0.015 + t2 * 0.01 + t3 * 0.005;
+    const powerBonus = Number(Math.min(GOLD_UPGRADE_CONFIG.maxPowerBonus, rawPower).toFixed(4));
+    const hasteBonus = Number(Math.min(GOLD_UPGRADE_CONFIG.maxHasteBonus, rawHaste).toFixed(4));
+    const isCapped = powerBonus >= GOLD_UPGRADE_CONFIG.maxPowerBonus && hasteBonus >= GOLD_UPGRADE_CONFIG.maxHasteBonus;
+
+    return {
+      level: lvl,
+      powerBonus,
+      hasteBonus,
+      powerPct: Math.round(powerBonus * 100),
+      hastePct: Number((hasteBonus * 100).toFixed(1)),
+      nextCost: getGoldUpgradeCost(lvl),
+      isCapped
+    };
+  }
+
+  // ==================== 關卡開局／換關防護護盾（防高攻 Boss 開局秒殺） ====================
+  const STAGE_TRANSITION_CONFIG = {
+    entryShieldAtkMult: 1.65,      // 進關即獲得約 Boss 攻擊力 1.65 倍的開局防護盾
+    minEntryShield: 40,            // 最低開局護盾保底
+    carryShieldRatio: 0.5,         // 換關時最多可繼承上關剩餘護盾的 50%（取較高值）
+    maxCarryAtkMult: 2.5,          // 繼承護盾上限為新 Boss 攻擊力的 2.5 倍
+    openingGraceSec: 1.8,          // Boss 首擊延遲 1.8 秒，讓防具/奶裝先啟動
+    nextStageCdPrecharge: 0.35     // 換關時棋盤道具預充 35% 冷卻進度
+  };
+
+  function computeStageEntryProtection(bossAttackDamage, previousShield = 0) {
+    const atk = Math.max(10, Number(bossAttackDamage) || 24);
+    const baseEntryShield = Math.max(
+      STAGE_TRANSITION_CONFIG.minEntryShield,
+      Math.round(atk * STAGE_TRANSITION_CONFIG.entryShieldAtkMult)
+    );
+    const prev = Math.max(0, Number(previousShield) || 0);
+    const carriedShield = Math.min(
+      Math.round(atk * STAGE_TRANSITION_CONFIG.maxCarryAtkMult),
+      Math.round(prev * STAGE_TRANSITION_CONFIG.carryShieldRatio)
+    );
+    return {
+      shield: Math.max(baseEntryShield, carriedShield),
+      baseEntryShield,
+      carriedShield,
+      graceSec: STAGE_TRANSITION_CONFIG.openingGraceSec,
+      cdPrecharge: STAGE_TRANSITION_CONFIG.nextStageCdPrecharge
+    };
   }
 
   // ==================== 團隊共用資源【混沌星塵 (Chaos Dust)】與【命運大輪盤】 ====================
@@ -914,6 +986,8 @@
     KEYWORD_STYLES,
     ANIME_TRIO_GUIDES,
     PERSONAL_GOLD_CONFIG,
+    GOLD_UPGRADE_CONFIG,
+    STAGE_TRANSITION_CONFIG,
     CHAOS_DUST_CONFIG,
     CHAOS_MUTATIONS,
     classifyItemRarity,
@@ -934,6 +1008,9 @@
     computeDamagePerPersonalGold,
     getBossMilestonePersonalGold,
     getStageClearPersonalGold,
+    getGoldUpgradeCost,
+    getGoldUpgradeBonus,
+    computeStageEntryProtection,
     clampChaosDust,
     rollChaosMutation
   };

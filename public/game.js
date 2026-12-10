@@ -7,7 +7,8 @@
     computeLowHpVignetteParams,
     summarizeItemPool,
     filterCompendiumItems,
-    pickCompanionTip
+    pickCompanionTip,
+    getGoldUpgradeBonus
   } = window.GameRules;
   const { AudioMixLimiter } = window.AudioLimiter;
   const { mapClientToGrid, createTouchDragController } = window.TouchGesture;
@@ -15,7 +16,9 @@
     CHAT_STICKER_TABS,
     CHAT_STICKERS,
     CHAT_STICKER_MAP,
-    QUICK_EMOTES
+    QUICK_EMOTES,
+    BOARD_STICKER_CONFIG,
+    createBoardStickerDirector
   } = window.ChatStickers;
   const {
     GENERATED_ASSETS,
@@ -121,6 +124,7 @@
 
   const canvas = document.getElementById('board-canvas');
   const ctx = canvas.getContext('2d');
+  const boardStickerLayerEl = document.getElementById('board-sticker-layer');
   const pauseBadgeEl = document.getElementById('pause-badge');
   const stashDropzone = document.getElementById('stash-dropzone');
   const shopListEl = document.getElementById('shop-list');
@@ -137,9 +141,44 @@
   const btnNextStage = document.getElementById('btn-next-stage');
   const btnPause = document.getElementById('btn-pause');
   const btnMute = document.getElementById('btn-mute');
+  const btnGoldUpgrade = document.getElementById('btn-gold-upgrade');
   const btnRefresh = document.getElementById('btn-refresh');
   const btnRestart = document.getElementById('btn-restart');
   const btnBackLobby = document.getElementById('btn-back-lobby');
+
+  const boardStickerDirector = createBoardStickerDirector();
+
+  function maybeTriggerBoardSticker(contextKey, customCaption = null) {
+    if (!boardStickerLayerEl || !gameState || gameState.status !== 'playing' || gameState.paused) return false;
+    if (boardStickerLayerEl.children.length >= BOARD_STICKER_CONFIG.maxActive) return false;
+
+    const res = boardStickerDirector.tryTrigger(contextKey, Date.now(), Math.random, customCaption);
+    if (!res.ok || !res.sticker) return false;
+
+    const el = document.createElement('div');
+    el.className = 'board-auto-sticker';
+    el.dataset.context = contextKey;
+    el.dataset.stickerId = res.sticker.id;
+    const jitterX = (Math.random() - 0.5) * 6;
+    const jitterY = (Math.random() - 0.5) * 6;
+    const tilt = ((Math.random() - 0.5) * 10).toFixed(1);
+    el.style.left = `${Math.max(10, Math.min(90, res.zone.xPct + jitterX))}%`;
+    el.style.top = `${Math.max(12, Math.min(84, res.zone.yPct + jitterY))}%`;
+    el.style.setProperty('--sticker-accent', res.sticker.accent || '#f0abfc');
+    el.style.setProperty('--sticker-tilt', `${tilt}deg`);
+    el.style.setProperty('--sticker-duration', `${res.durationMs}ms`);
+    el.innerHTML = `
+      <div class="board-sticker-frame">
+        <img class="board-sticker-img" src="${res.sticker.src}" alt="${escapeHtml(res.sticker.name)}" decoding="async" referrerpolicy="no-referrer" />
+      </div>
+      <span class="board-sticker-pill">${escapeHtml(res.caption)}</span>
+    `;
+    boardStickerLayerEl.appendChild(el);
+    setTimeout(() => {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, res.durationMs + 80);
+    return true;
+  }
 
   const btnTacOverdrive = document.getElementById('tac-overdrive');
   const btnTacFortify = document.getElementById('tac-fortify');
@@ -792,6 +831,10 @@
             const tag = ev.isBurst ? '💥引爆 ' : ev.isComboStrike ? '⚡連擊 ' : ev.isCrit ? '⚡暴擊 ' : '';
             parts.push(`${tag}-${ev.dmg}`);
             color = ev.isBurst ? '#f43f5e' : ev.isCrit ? '#fde047' : '#ff7b54';
+            if (ev.isBurst || ev.isCrit || ev.dmg >= 85) {
+              const popCap = ev.isBurst ? `💥引爆 -${ev.dmg}` : ev.isCrit ? `⚡暴擊 -${ev.dmg}` : `超高傷害 -${ev.dmg}`;
+              maybeTriggerBoardSticker('big_damage', popCap);
+            }
           }
           if (ev.shield > 0) { parts.push(`+${ev.shield}盾`); if (!ev.dmg) color = '#60a5fa'; }
           if (ev.heal > 0) { parts.push(`+${ev.heal}HP`); if (!ev.dmg) color = '#4ade80'; }
@@ -804,6 +847,7 @@
         comboPopScale = 1.5;
         recentCoopReactionUntil = performance.now() + 4500;
         spawnCoopReactionVfx(ev);
+        maybeTriggerBoardSticker('coop_reaction');
         updateBattleGuide(false);
       } else if (ev.type === 'thorns_reflect') {
         bossHitFlash = 0.22;
@@ -817,6 +861,7 @@
           const pos = getItemCenterPx(it);
           spawnFloatingText(pos.x, pos.y - 16, `💦 喘氣! 需${ev.needed}體`, '#f87171');
         }
+        maybeTriggerBoardSticker('low_stamina');
         playSfx('panting');
       } else if (ev.type === 'dot_tick') {
         spawnFloatingText(canvas.width * 0.25, 24, `☠️ 持續傷害 -${ev.amount}`, '#fb923c');
@@ -829,6 +874,17 @@
         const label = ev.label || 'Boss 攻擊';
         const txt = ev.blocked > 0 ? `${label} -${ev.hpLost} HP (格擋 ${ev.blocked})` : `${label} -${ev.hpLost} HP`;
         spawnFloatingText(canvas.width / 2, 36, txt, '#f43f5e');
+        if (ev.hpLost > 0) {
+          maybeTriggerBoardSticker('boss_hit', `好痛 -${ev.hpLost}💧`);
+        } else if (ev.blocked > 0) {
+          maybeTriggerBoardSticker('shield_save', `完美格擋 ${ev.blocked}🛡️`);
+        }
+      } else if (ev.type === 'gold_upgrade') {
+        playSfx('roulette_blessed');
+        showToast(`⚒️ ${ev.playerName} 淬鍊至 Lv.${ev.level}（個人效能 +${ev.powerPct}%・攻速 +${ev.hastePct}%，全隊 +${ev.shieldGain}🛡️）`);
+        if (ev.playerId === myPlayerId) {
+          maybeTriggerBoardSticker('gold_upgrade', `淬鍊 Lv.${ev.level} ✨`);
+        }
       } else if (ev.type === 'chaos_dust_gain') {
         playSfx('chaos_dust');
         if (chaosDustPanelEl) {
@@ -1118,10 +1174,24 @@
     }
 
     const myGold = meState && typeof meState.gold === 'number' ? meState.gold : 0;
+    const upg = (meState && meState.goldUpgrade) || getGoldUpgradeBonus((meState && meState.upgradeLevel) || 0);
     document.getElementById('hud-room-code').textContent = gameState.code;
     document.getElementById('hud-time').textContent = `${gameState.elapsedTime.toFixed(1)}s`;
     document.getElementById('hud-gold').textContent = myGold;
     if (btnRefresh) btnRefresh.disabled = myGold < 2 || gameState.status !== 'playing';
+    if (btnGoldUpgrade) {
+      if (upg.isCapped) {
+        btnGoldUpgrade.disabled = true;
+        btnGoldUpgrade.textContent = `⚒️ 淬鍊 MAX (+${upg.powerPct}%)`;
+        btnGoldUpgrade.title = `個人裝備淬鍊已達上限：效能 +${upg.powerPct}% / 冷卻加速 +${upg.hastePct}%`;
+      } else {
+        btnGoldUpgrade.disabled = myGold < upg.nextCost || gameState.status !== 'playing';
+        btnGoldUpgrade.textContent = upg.level > 0
+          ? `⚒️ 淬鍊 Lv.${upg.level} (+${upg.powerPct}%) · ${upg.nextCost}💰`
+          : `⚒️ 淬鍊 Lv.0 (${upg.nextCost}💰)`;
+        btnGoldUpgrade.title = `滿版後花費 ${upg.nextCost} 個人金幣升級至 Lv.${upg.level + 1}：目前個人裝備效能 +${upg.powerPct}% / 冷卻 +${upg.hastePct}%（收益遞減上限 +40%/+20%），每次附贈全隊 +12 護盾`;
+      }
+    }
 
     if (gameState.paused) {
       btnPause.textContent = '▶️ 繼續';
@@ -1161,6 +1231,15 @@
       teamStaminaBarWrapEl.classList.toggle('panting', sp.pantingCount > 0);
     }
 
+    // 戰鬥中偵測低血量 / 低體力自動浮現可愛表情貼（由導演嚴格控頻：10秒最多2~3張）
+    if (gameState.status === 'playing' && !gameState.paused) {
+      if (team.hp > 0 && hpRatio < 0.35) {
+        maybeTriggerBoardSticker('low_hp');
+      } else if (team.maxStamina > 0 && (team.stamina / team.maxStamina) < 0.25) {
+        maybeTriggerBoardSticker('low_stamina');
+      }
+    }
+
     if (weaponLoadLabelEl) {
       weaponLoadLabelEl.className = `weapon-load-tag ${sp.loadStatus === 'overload' ? 'overload' : sp.loadStatus === 'strained' ? 'strained' : ''}`;
       weaponLoadLabelEl.textContent = sp.overloadPct > 0
@@ -1193,7 +1272,8 @@
       .map((p) => {
         const c = CLASSES[p.classId];
         const gText = typeof p.gold === 'number' ? ` · ${p.gold}💰` : '';
-        return `<span class="player-chip ${p.id === myPlayerId ? 'me' : ''}">${c.icon} ${escapeHtml(p.name)}${gText}</span>`;
+        const upgText = p.upgradeLevel > 0 ? ` · ⚒️${p.upgradeLevel}` : '';
+        return `<span class="player-chip ${p.id === myPlayerId ? 'me' : ''}">${c.icon} ${escapeHtml(p.name)}${gText}${upgText}</span>`;
       })
       .join('');
   }
@@ -2455,6 +2535,12 @@
       audioLimiter.setMuted(!audioLimiter.muted);
       btnMute.classList.toggle('muted', audioLimiter.muted);
       btnMute.textContent = audioLimiter.muted ? '🔇 靜音' : '🔊 音效';
+    });
+  }
+  if (btnGoldUpgrade) {
+    btnGoldUpgrade.addEventListener('click', () => {
+      ensureAudioCtx();
+      sendMsg({ type: 'gold_upgrade' });
     });
   }
   btnRefresh.addEventListener('click', () => sendMsg({ type: 'refresh_shop' }));

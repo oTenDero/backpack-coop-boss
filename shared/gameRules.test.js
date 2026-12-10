@@ -284,7 +284,7 @@ test('Personal gold economy scales fairly across stages and player counts; Chaos
     rollChaosMutation
   } = require('./gameRules');
 
-  assert.equal(getPersonalStartGold(1), 30);
+  assert.equal(getPersonalStartGold(1), 11);
   assert.ok(getPersonalStartGold(4) > getPersonalStartGold(1));
   assert.ok(computeDamagePerPersonalGold(95000, 1) > computeDamagePerPersonalGold(6500, 1));
   assert.ok(getBossMilestonePersonalGold(4) > getBossMilestonePersonalGold(1));
@@ -446,4 +446,102 @@ test('8 unique escalating Boss stages + infinite endless loop (+10% stronger eve
   assert.ok(getBossMilestonePersonalGold(8) > getBossMilestonePersonalGold(4));
   assert.ok(getStageClearPersonalGold(10) > getStageClearPersonalGold(8));
 });
+
+test('Reduced ~30% gold economy, diminishing gold upgrade sink, and stage entry shield protection', () => {
+  const {
+    PERSONAL_GOLD_CONFIG,
+    GOLD_UPGRADE_CONFIG,
+    getPersonalStartGold,
+    computeDamagePerPersonalGold,
+    getBossMilestonePersonalGold,
+    getStageClearPersonalGold,
+    getGoldUpgradeCost,
+    getGoldUpgradeBonus,
+    computeStageEntryProtection
+  } = require('./gameRules');
+
+  // ~30% gold economy checks
+  assert.equal(getPersonalStartGold(1), 11);
+  assert.ok(PERSONAL_GOLD_CONFIG.basePassivePerSec <= 0.4, 'passive gold/s reduced to ~30%');
+  assert.ok(computeDamagePerPersonalGold(6500, 1) >= 200, 'damage required per gold increased ~3x');
+  assert.equal(getBossMilestonePersonalGold(1), 2);
+  assert.equal(getStageClearPersonalGold(1), 8);
+
+  // Gold upgrade sink: escalating cost, diminishing returns, bounded caps
+  assert.equal(getGoldUpgradeCost(0), 12);
+  assert.equal(getGoldUpgradeCost(1), 18);
+  assert.equal(getGoldUpgradeCost(2), 24);
+
+  const b1 = getGoldUpgradeBonus(1);
+  const b5 = getGoldUpgradeBonus(5);
+  const b10 = getGoldUpgradeBonus(10);
+  const bMax = getGoldUpgradeBonus(40);
+  assert.equal(b1.powerPct, 3);
+  assert.equal(b5.powerPct, 15);
+  assert.equal(b10.powerPct, 25); // Lv6-10 slowed to +2%/lvl
+  assert.equal(bMax.powerBonus, GOLD_UPGRADE_CONFIG.maxPowerBonus);
+  assert.equal(bMax.hasteBonus, GOLD_UPGRADE_CONFIG.maxHasteBonus);
+  assert.equal(bMax.isCapped, true);
+
+  // Stage transition shield protects against high-ATK Boss opening hit
+  const p1 = computeStageEntryProtection(24, 0);
+  assert.equal(p1.shield, 40);
+  assert.ok(p1.graceSec >= 1.5);
+  assert.ok(p1.cdPrecharge > 0);
+
+  const p8 = computeStageEntryProtection(170, 0);
+  assert.ok(p8.shield >= Math.round(170 * 1.5), `Stage 8 entry shield (${p8.shield}) must survive first Boss hit`);
+
+  // Leftover shield carry-over (50%, capped at 2.5x new Boss ATK)
+  const pCarry = computeStageEntryProtection(100, 420);
+  assert.equal(pCarry.shield, 210);
+  const pCarryCap = computeStageEntryProtection(100, 9999);
+  assert.equal(pCarryCap.shield, 250);
+});
+
+test('Expanded 19-sticker pack & Auto Board Sticker Director (<= 3 per 10s, min 3.1s interval)', () => {
+  const {
+    CHAT_STICKERS,
+    CHAT_STICKER_TABS,
+    QUICK_EMOTES,
+    BOARD_STICKER_CONFIG,
+    createBoardStickerDirector
+  } = require('./chatStickers');
+
+  assert.ok(CHAT_STICKERS.length >= 19, `expected >= 19 stickers, got ${CHAT_STICKERS.length}`);
+  assert.equal(CHAT_STICKER_TABS.length, 5);
+  assert.ok(QUICK_EMOTES.length >= 12);
+
+  const byChar = {};
+  for (const st of CHAT_STICKERS) byChar[st.charId] = (byChar[st.charId] || 0) + 1;
+  assert.ok(byChar.miku >= 5 && byChar.yumeko >= 5 && byChar.remilia >= 5 && byChar.boss >= 4);
+
+  const dir = createBoardStickerDirector();
+  // First trigger succeeds
+  const t1 = dir.tryTrigger('big_damage', 1000, () => 0.2);
+  assert.equal(t1.ok, true);
+  assert.ok(t1.sticker && t1.sticker.src.startsWith('/src/assets/images/'));
+
+  // Too soon (< 3100ms) must be suppressed
+  assert.equal(dir.tryTrigger('boss_hit', 2500, () => 0.5).ok, false);
+
+  // 2nd and 3rd triggers spaced by >= 3.1s within 10s window succeed
+  const t2 = dir.tryTrigger('boss_hit', 4200, () => 0.4);
+  assert.equal(t2.ok, true);
+  assert.notEqual(t2.zone.id, t1.zone.id);
+
+  const t3 = dir.tryTrigger('low_stamina', 7400, () => 0.6);
+  assert.equal(t3.ok, true);
+
+  // 4th trigger inside the same 10s window (even after 3.1s cooldown -> 10600ms is < 11000ms) is blocked by window_cap
+  const t4Blocked = dir.tryTrigger('big_damage', 10600, () => 0.3);
+  assert.equal(t4Blocked.ok, false);
+  assert.equal(t4Blocked.reason, 'window_cap');
+
+  // After the 10s sliding window clears (t1 @ 1000ms expires at 11000ms), triggers resume smoothly
+  const t5 = dir.tryTrigger('shield_save', 11200, () => 0.1);
+  assert.equal(t5.ok, true);
+  assert.equal(BOARD_STICKER_CONFIG.maxPerWindow, 3);
+});
+
 

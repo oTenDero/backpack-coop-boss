@@ -227,6 +227,7 @@
         </div>
         <div class="canvas-wrapper">
           <canvas id="board-canvas"></canvas>
+          <div id="board-sticker-layer" class="board-sticker-layer" aria-hidden="true"></div>
           <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（Space 繼續）</div>
         </div>
       </main>
@@ -261,7 +262,10 @@
                 <span class="odds-item rarity-legendary">傳說 2%</span>
               </div>
             </div>
-            <button id="btn-refresh" class="btn-gold">刷新商店 (2💰)</button>
+            <div class="shop-action-group">
+              <button id="btn-gold-upgrade" type="button" class="btn-upgrade" title="滿版後消耗個人金幣強化個人裝備效能與攻速，並為全隊補 +12 護盾">⚒️ 淬鍊 Lv.0 (12💰)</button>
+              <button id="btn-refresh" class="btn-gold">刷新商店 (2💰)</button>
+            </div>
           </div>
           <div id="shop-list" class="item-slots"></div>
         </section>

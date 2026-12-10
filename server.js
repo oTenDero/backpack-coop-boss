@@ -37,6 +37,7 @@ const {
 const {
   STAMINA_CONFIG,
   PERSONAL_GOLD_CONFIG,
+  GOLD_UPGRADE_CONFIG,
   CHAOS_DUST_CONFIG,
   CHAOS_MUTATIONS,
   getShopRarityOdds,
@@ -48,6 +49,8 @@ const {
   computeDamagePerPersonalGold,
   getBossMilestonePersonalGold,
   getStageClearPersonalGold,
+  getGoldUpgradeBonus,
+  computeStageEntryProtection,
   clampChaosDust,
   rollChaosMutation
 } = require('./shared/gameRules');
@@ -338,6 +341,25 @@ function createRoom(code) {
     return mods;
   });
 
+  // 7. 個人金幣淬鍊強化（僅套用於該玩家自己的裝備，收益遞減並有嚴格上限）
+  pipeline.registerProvider('gold_blessing', (ctx) => {
+    const ownerId = ctx.item && ctx.item.ownerId;
+    if (!ownerId || !ctx.room || !ctx.room.players) return [];
+    const owner = ctx.room.players.get(ownerId);
+    if (!owner || !owner.upgradeLevel) return [];
+    const b = getGoldUpgradeBonus(owner.upgradeLevel);
+    const mods = [];
+    if (b.powerBonus > 0) {
+      mods.push({ stat: 'damage', op: 'pctAdd', value: b.powerBonus });
+      mods.push({ stat: 'shield', op: 'pctAdd', value: b.powerBonus });
+      mods.push({ stat: 'heal', op: 'pctAdd', value: b.powerBonus });
+    }
+    if (b.hasteBonus > 0) {
+      mods.push({ stat: 'cooldownSpeed', op: 'pctAdd', value: b.hasteBonus });
+    }
+    return mods;
+  });
+
   const room = {
     code,
     statPipeline: pipeline,
@@ -461,27 +483,30 @@ function startBattle(room, stageNum = room.selectedStage) {
   room.tacticCooldowns = { overdrive: 0, fortify: 0, breathe: 0 };
   room.teamBuffs = createEmptyTeamBuffs();
   room.bossDebuffs = createEmptyBossDebuffs();
+  const protection = computeStageEntryProtection(cfg.attackDamage, 0);
   room.team = {
     hp: 320,
     maxHp: 320,
-    shield: 0,
+    shield: protection.shield,
     stamina: STAMINA_CONFIG.startStamina,
     maxStamina: STAMINA_CONFIG.baseMaxStamina,
     staminaRegen: STAMINA_CONFIG.baseRegenPerSec
   };
   room.boss = buildBossForStage(cfg.stage);
+  room.boss.attackTimer = -protection.graceSec;
   refreshStaminaProfile(room);
   room.metrics = { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] };
   const startGold = getPersonalStartGold(cfg.stage);
   const endlessTag = cfg.isEndless ? `（無盡循環 ×${cfg.scaleMultiplier.toFixed(2)}）` : '';
   const bossTitle = cfg.isEndless ? cfg.name : `【${cfg.name}】`;
   room.pendingEvents = [
-    { type: 'banner', text: `第 ${cfg.stage} 關開始！迎戰 ${bossTitle}${endlessTag}｜每人起始 ${startGold}💰・團隊混沌星塵 ${room.chaosDust}/${CHAOS_DUST_CONFIG.max}` }
+    { type: 'banner', text: `第 ${cfg.stage} 關開始！迎戰 ${bossTitle}${endlessTag}｜開局護盾 +${protection.shield}🛡️・每人起始 ${startGold}💰・混沌星塵 ${room.chaosDust}/${CHAOS_DUST_CONFIG.max}` }
   ];
 
   const bossHpPct = getBossHpPercent(room);
   for (const p of room.players.values()) {
     p.gold = startGold;
+    p.upgradeLevel = 0;
     p.goldDamageBuffer = 0;
     p.passiveGoldFrac = 0;
     p.shop = rollShopForClass(p.classId, bossHpPct);
@@ -495,6 +520,8 @@ function advanceNextStage(room) {
   const cfg = resolveStageConfig(nextNum);
 
   const bonus = getStageClearPersonalGold(room.boss.stage);
+  const prevShield = room.team ? room.team.shield : 0;
+  const protection = computeStageEntryProtection(cfg.attackDamage, prevShield);
 
   room.selectedStage = nextNum;
   room.status = 'playing';
@@ -511,13 +538,15 @@ function advanceNextStage(room) {
   room.teamBuffs = createEmptyTeamBuffs();
   room.bossDebuffs = createEmptyBossDebuffs();
   room.team.hp = room.team.maxHp;
-  room.team.shield = 0;
+  room.team.shield = protection.shield;
   room.team.stamina = STAMINA_CONFIG.startStamina;
   room.boss = buildBossForStage(nextNum);
+  room.boss.attackTimer = -protection.graceSec;
   room.metrics.recentLog = [];
 
   for (const it of room.boardItems) {
-    it.cdElapsed = 0;
+    const def = ITEM_DEFS[it.key];
+    it.cdElapsed = def && def.cooldown > 0 ? Number((def.cooldown * protection.cdPrecharge).toFixed(2)) : 0;
     it.outOfStamina = false;
     it.pantingRemaining = 0;
   }
@@ -528,12 +557,13 @@ function advanceNextStage(room) {
     p.shop = rollShopForClass(p.classId, bossHpPct);
   }
 
+  const bossTitle = cfg.isEndless ? cfg.name : `【${cfg.name}】`;
   room.pendingEvents = [
     {
       type: 'banner',
       text: cfg.isEndless
-        ? `♾️ 進入無盡第 ${nextNum} 關【${cfg.name}】（強度 ×${cfg.scaleMultiplier.toFixed(2)}・HP ${cfg.hp}）！每人 +${bonus}💰、團隊 +1 星塵！`
-        : `🔥 進入第 ${nextNum} 關【${cfg.name}】（HP ${cfg.hp}）！每人獲得 +${bonus}💰 個人賞金、團隊 +1 混沌星塵！`
+        ? `♾️ 進入無盡第 ${nextNum} 關 ${bossTitle}（強度 ×${cfg.scaleMultiplier.toFixed(2)}）！開局護盾 +${protection.shield}🛡️・每人 +${bonus}💰・團隊 +1 星塵！`
+        : `🔥 進入第 ${nextNum} 關 ${bossTitle}（HP ${cfg.hp.toLocaleString()}）！開局護盾 +${protection.shield}🛡️・每人 +${bonus}💰・團隊 +1 星塵！`
     }
   ];
 }
@@ -1450,7 +1480,7 @@ function tickRoom(room) {
       phaseShieldMax: Math.round(room.boss.phaseShieldMax || 0),
       attackDamage: room.boss.attackDamage,
       attackInterval: room.boss.attackInterval,
-      attackTimer: Number(room.boss.attackTimer.toFixed(2)),
+      attackTimer: Number(Math.max(0, room.boss.attackTimer).toFixed(2)),
       nextPhaseIn: Number((stageCfg.phaseInterval - (room.elapsedTime % stageCfg.phaseInterval)).toFixed(1)),
       cleanseIn: Number(Math.max(0, room.boss.cleanseInterval - room.boss.cleanseTimer).toFixed(1)),
       cleanseInterval: room.boss.cleanseInterval,
@@ -1468,7 +1498,8 @@ function tickRoom(room) {
       id: p.id,
       name: p.name,
       classId: p.classId,
-      gold: p.gold
+      gold: p.gold,
+      upgradeLevel: p.upgradeLevel || 0
     })),
     boardItems: room.boardItems.map((it) => ({
       id: it.id,
@@ -1502,6 +1533,8 @@ function tickRoom(room) {
             name: player.name,
             classId: player.classId,
             gold: player.gold,
+            upgradeLevel: player.upgradeLevel || 0,
+            goldUpgrade: getGoldUpgradeBonus(player.upgradeLevel || 0),
             shop: player.shop,
             stash: player.stash
           }
@@ -1564,6 +1597,7 @@ wss.on('connection', (ws) => {
         classId: defaultClass,
         ws,
         gold: getPersonalStartGold(room.selectedStage),
+        upgradeLevel: 0,
         goldDamageBuffer: 0,
         passiveGoldFrac: 0,
         shop: rollShopForClass(defaultClass, getBossHpPercent(room)),
@@ -1757,6 +1791,35 @@ wss.on('connection', (ws) => {
         if (currentPlayer.gold < REFRESH_COST) return sendError('個人金幣不足，無法刷新商店！');
         currentPlayer.gold -= REFRESH_COST;
         currentPlayer.shop = rollShopForClass(currentPlayer.classId, getBossHpPercent(currentRoom));
+        break;
+      }
+
+      case 'gold_upgrade': {
+        const curLvl = currentPlayer.upgradeLevel || 0;
+        const curInfo = getGoldUpgradeBonus(curLvl);
+        if (curInfo.isCapped) {
+          return sendError(`個人淬鍊已達上限（+${curInfo.powerPct}% 效能 / +${curInfo.hastePct}% 攻速）！`);
+        }
+        const cost = curInfo.nextCost;
+        if (currentPlayer.gold < cost) {
+          return sendError(`個人金幣不足（淬鍊 Lv.${curLvl + 1} 需要 ${cost}💰，目前 ${currentPlayer.gold}💰）！`);
+        }
+        currentPlayer.gold -= cost;
+        currentPlayer.upgradeLevel = curLvl + 1;
+        const nextInfo = getGoldUpgradeBonus(currentPlayer.upgradeLevel);
+        const shieldGain = GOLD_UPGRADE_CONFIG.teamShieldPerUpgrade;
+        currentRoom.team.shield += shieldGain;
+        currentRoom.metrics.totalShield += shieldGain;
+        refreshStaminaProfile(currentRoom);
+        currentRoom.pendingEvents.push({
+          type: 'gold_upgrade',
+          playerId: currentPlayer.id,
+          playerName: currentPlayer.name,
+          level: nextInfo.level,
+          powerPct: nextInfo.powerPct,
+          hastePct: nextInfo.hastePct,
+          shieldGain
+        });
         break;
       }
 
