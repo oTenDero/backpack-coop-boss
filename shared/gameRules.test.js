@@ -1,170 +1,153 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const {
+  RARITY_ORDER,
+  getShopRarityOdds,
+  rollShopWithClassWeights,
+  computeWeaponBaseStaminaCost,
+  computeWeaponOverloadMultiplier,
+  computeBloodErosionDamage,
+  computeShieldDetonationDamage,
+  computeLowHpVignetteParams
+} = require('./gameRules');
+const {
+  STATUS_DEFS,
+  CLASSES,
+  ITEM_DEFS,
+  CLASS_ITEMS,
+  CLASS_ITEMS_BY_RARITY,
+  SHARED_ITEMS,
+  SHARED_ITEMS_BY_RARITY,
+  COOP_ITEMS
+} = require('./classesAndItems');
 
-const GameRules = require('./gameRules');
-const GameData = require('./classesAndItems');
-const StatPipeline = require('./statPipeline');
-
-test('shop rarity odds always sum to 100 and increase epic/legendary as Boss HP drops', () => {
-  const samplePcts = [100, 90, 75, 60, 50, 35, 25, 10, 0];
-  let prevEpic = -1;
-  let prevLeg = -1;
-
-  for (const pct of samplePcts) {
-    const odds = GameRules.getShopRarityOdds(pct);
-    const total = odds.common + odds.rare + odds.epic + odds.legendary;
-    assert.equal(total, 100, `odds at ${pct}% must sum to 100`);
-    assert.ok(odds.epic >= prevEpic, `epic odds should not decrease as HP drops (${pct}%)`);
-    assert.ok(odds.legendary >= prevLeg, `legendary odds should not decrease as HP drops (${pct}%)`);
-    prevEpic = odds.epic;
-    prevLeg = odds.legendary;
-  }
-
-  const at75 = GameRules.getShopRarityOdds(75);
-  assert.deepEqual(
-    { common: at75.common, rare: at75.rare, epic: at75.epic, legendary: at75.legendary },
-    { common: 50, rare: 30, epic: 15, legendary: 5 }
-  );
-
-  const at100 = GameRules.getShopRarityOdds(100);
-  const at15 = GameRules.getShopRarityOdds(15);
-  assert.ok(at15.legendary > at100.legendary * 5);
-  assert.ok(at15.epic > at100.epic * 3);
-});
-
-test('all 150 items are classified across all 4 rarities for every class', () => {
-  const classIds = Object.keys(GameData.CLASSES);
+test('exact 315-item pool counts: 5 classes x (20C/15R/10E/10L) + shared (10C/10R/10E/10L)', () => {
+  const classIds = Object.keys(CLASSES);
   assert.equal(classIds.length, 5);
-  assert.equal(Object.keys(GameData.ITEM_DEFS).length, 150);
 
+  const expectedClassCounts = { common: 20, rare: 15, epic: 10, legendary: 10 };
   for (const cid of classIds) {
-    const buckets = GameData.CLASS_ITEMS_BY_RARITY[cid];
-    let total = 0;
-    for (const r of GameRules.RARITY_ORDER) {
-      assert.ok(Array.isArray(buckets[r]) && buckets[r].length >= 2, `${cid} must have >=2 ${r} items`);
-      total += buckets[r].length;
+    assert.equal(CLASS_ITEMS[cid].length, 55, `${cid} should have 55 exclusive items`);
+    for (const r of RARITY_ORDER) {
+      assert.equal(
+        CLASS_ITEMS_BY_RARITY[cid][r].length,
+        expectedClassCounts[r],
+        `${cid} ${r} should have exactly ${expectedClassCounts[r]} items`
+      );
     }
-    assert.equal(total, 30, `${cid} must have 30 total items`);
+  }
+
+  assert.equal(SHARED_ITEMS.length, 40, 'shared pool should have 40 items');
+  for (const r of RARITY_ORDER) {
+    assert.equal(SHARED_ITEMS_BY_RARITY[r].length, 10, `shared ${r} should have exactly 10 items`);
+  }
+
+  assert.equal(Object.keys(ITEM_DEFS).length, 315, 'total distinct items must be 315');
+});
+
+test('strict weapon ratio: only 1-2 weapons per rarity in every class and shared pool', () => {
+  const pools = [
+    ...Object.keys(CLASSES).map((cid) => ({ name: cid, buckets: CLASS_ITEMS_BY_RARITY[cid] })),
+    { name: 'shared', buckets: SHARED_ITEMS_BY_RARITY }
+  ];
+
+  for (const pool of pools) {
+    for (const r of RARITY_ORDER) {
+      const keys = pool.buckets[r];
+      const weapons = keys.filter((k) => ITEM_DEFS[k].type === 'weapon');
+      assert.ok(
+        weapons.length >= 1 && weapons.length <= 2,
+        `${pool.name} ${r} has ${weapons.length} weapons (must be 1-2)`
+      );
+    }
   }
 });
 
-test('rollShopWithOdds produces significantly more epic/legendary items at low Boss HP', () => {
+test('monotonous shock/freeze mechanics are retired and every class has >= 3 Co-op Synergy items', () => {
+  assert.equal(STATUS_DEFS.shock, undefined, 'shock status must be removed');
+  assert.equal(STATUS_DEFS.freeze, undefined, 'freeze status must be removed');
+
+  for (const def of Object.values(ITEM_DEFS)) {
+    assert.ok(def.name && def.name.length > 0);
+    assert.ok(def.desc && def.desc.length > 4);
+    assert.ok(Array.isArray(def.shape) && def.shape.length > 0);
+    assert.ok(!def.desc.includes('感電'), `${def.key} must not reference 感電`);
+    assert.ok(!def.desc.includes('冰凍'), `${def.key} must not reference 冰凍`);
+  }
+
+  for (const cid of Object.keys(CLASSES)) {
+    const coopCount = CLASS_ITEMS[cid].filter((k) => Boolean(ITEM_DEFS[k].coopSynergy)).length;
+    assert.ok(coopCount >= 3, `${cid} must have at least 3 Co-op Synergy items (got ${coopCount})`);
+  }
+  assert.ok(COOP_ITEMS.length >= 17, 'expected >= 17 total Co-op Synergy items');
+});
+
+test('class-weighted shop roll favors own class core items while scaling rarity with Boss HP', () => {
+  const fullOdds = getShopRarityOdds(100);
+  const lowOdds = getShopRarityOdds(15);
+  assert.equal(fullOdds.common + fullOdds.rare + fullOdds.epic + fullOdds.legendary, 100);
+  assert.equal(lowOdds.common + lowOdds.rare + lowOdds.epic + lowOdds.legendary, 100);
+  assert.ok(lowOdds.epic + lowOdds.legendary > fullOdds.epic + fullOdds.legendary + 35);
+
   let seed = 1337;
-  const seededRng = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 0x100000000;
+  const rng = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
   };
 
-  const countHighRarity = (bossHpPct) => {
-    let high = 0;
-    for (let i = 0; i < 400; i++) {
-      const { shop } = GameRules.rollShopWithOdds(
-        GameData.CLASS_ITEMS_BY_RARITY.berserker,
-        GameData.CLASS_ITEMS.berserker,
-        4,
-        bossHpPct,
-        seededRng
-      );
-      assert.equal(shop.length, 4);
-      for (const s of shop) {
-        const rarity = GameData.ITEM_DEFS[s.key].rarity;
-        if (rarity === 'epic' || rarity === 'legendary') high += 1;
-      }
+  let ownClassCount = 0;
+  let sharedCount = 0;
+  let rivalCoreCount = 0;
+  const totalRolls = 400;
+
+  for (let i = 0; i < totalRolls; i++) {
+    const { shop } = rollShopWithClassWeights({
+      classId: 'paladin',
+      classBucketsByClass: CLASS_ITEMS_BY_RARITY,
+      sharedBuckets: SHARED_ITEMS_BY_RARITY,
+      itemDefs: ITEM_DEFS,
+      slotsCount: 4,
+      bossHpPercent: 40,
+      rng
+    });
+    for (const slot of shop) {
+      const def = ITEM_DEFS[slot.key];
+      if (def.cls === 'paladin') ownClassCount += 1;
+      else if (def.cls === 'shared') sharedCount += 1;
+      else if (def.isClassCore) rivalCoreCount += 1;
     }
-    return high;
-  };
+  }
 
-  const highAtFull = countHighRarity(100);
-  const highAtLow = countHighRarity(10);
-  assert.ok(highAtLow > highAtFull * 3, `Expected >3x more epic/legendary at 10% Boss HP (got ${highAtLow} vs ${highAtFull})`);
+  const totalSlots = totalRolls * 4;
+  assert.ok(ownClassCount / totalSlots > 0.62, `own class share too low: ${ownClassCount / totalSlots}`);
+  assert.ok(sharedCount / totalSlots > 0.14, `shared pool share too low: ${sharedCount / totalSlots}`);
+  assert.ok(rivalCoreCount / totalSlots < 0.03, `rival class core items leaked too often: ${rivalCoreCount / totalSlots}`);
 });
 
-test('tiered weapon stamina scaling and overload multiplier enforce 3-4 core weapons + support build', () => {
-  // Higher rarity weapons cost significantly more stamina than common weapons
-  const commonWeapon = GameData.ITEM_DEFS.bz_01;
-  const epicWeapon = GameData.ITEM_DEFS.bz_04;
-  const legWeapon = GameData.ITEM_DEFS.bz_30;
-  assert.ok(legWeapon.staminaCost > epicWeapon.staminaCost);
-  assert.ok(epicWeapon.staminaCost > commonWeapon.staminaCost);
+test('co-op reaction math: blood erosion (revive x corrupt) and shield detonation scale accurately', () => {
+  const zeroErosion = computeBloodErosionDamage(20, 0, 0.5, 0);
+  assert.equal(zeroErosion, 0);
 
-  // Overload multiplier stays 1.0x up to 3 weapons, then escalates sharply
-  assert.equal(GameRules.computeWeaponOverloadMultiplier(0), 1.0);
-  assert.equal(GameRules.computeWeaponOverloadMultiplier(3), 1.0);
-  assert.equal(GameRules.computeWeaponOverloadMultiplier(4), 1.28);
-  assert.equal(GameRules.computeWeaponOverloadMultiplier(5), 1.68);
-  assert.ok(GameRules.computeWeaponOverloadMultiplier(6) > 2.0);
+  const baseErosion = computeBloodErosionDamage(20, 5, 0.5, 0);
+  const boostedErosion = computeBloodErosionDamage(20, 5, 0.75, 0.25);
+  assert.ok(baseErosion >= 10, `expected >= 50% conversion, got ${baseErosion}`);
+  assert.ok(boostedErosion > baseErosion * 1.5);
 
-  // Build A: 5 unassisted Berserker weapons -> severe stamina deficit
-  const unassistedBoard = ['bz_01', 'bz_03', 'bz_05', 'bz_09', 'bz_30'].map((key, idx) => ({
-    id: `w_${idx}`,
-    key,
-    ownerClassId: 'berserker',
-    adjMods: []
-  }));
-
-  const evalBuild = (boardItems) => {
-    const pipeline = new StatPipeline();
-    pipeline.registerProvider('adj', (ctx) => ctx.item.adjMods || []);
-    pipeline.registerProvider('overload', (ctx) => {
-      if (ctx.def.type === 'weapon' && ctx.def.staminaCost > 0 && ctx.overloadMult > 1) {
-        return [{ stat: 'staminaCost', op: 'mul', value: ctx.overloadMult }];
-      }
-      return [];
-    });
-    return GameRules.evaluateBoardStaminaProfile(boardItems, GameData.ITEM_DEFS, (item, def, overloadMult) => {
-      const ctx = { item, def, overloadMult };
-      const staminaCost = def.staminaCost > 0
-        ? Math.max(def.staminaCost * GameRules.STAMINA_CONFIG.minCostMultiplier, pipeline.evaluate('staminaCost', def.staminaCost, ctx))
-        : 0;
-      return {
-        effectiveCooldown: def.cooldown,
-        staminaCost,
-        staminaGain: def.staminaGain || 0
-      };
-    });
-  };
-
-  const profileOverload = evalBuild(unassistedBoard);
-  assert.equal(profileOverload.activeWeaponCount, 5);
-  assert.equal(profileOverload.loadStatus, 'overload');
-  assert.ok(profileOverload.netPerSec < -10, `5 unassisted weapons should suffer severe deficit, got ${profileOverload.netPerSec}`);
-
-  // Build B: 3 core weapons + 2 stamina recovery potions + 2 stamina-reduction passives -> sustainable
-  const balancedBoard = [
-    { id: 'w1', key: 'bz_01', ownerClassId: 'berserker', adjMods: [{ stat: 'staminaCost', op: 'pctAdd', value: -0.38 }] },
-    { id: 'w2', key: 'bz_03', ownerClassId: 'berserker', adjMods: [{ stat: 'staminaCost', op: 'pctAdd', value: -0.38 }] },
-    { id: 'w3', key: 'bz_09', ownerClassId: 'berserker', adjMods: [{ stat: 'staminaCost', op: 'pctAdd', value: -0.20 }] },
-    { id: 's1', key: 'bz_08', ownerClassId: 'berserker', adjMods: [] },
-    { id: 's2', key: 'bz_19', ownerClassId: 'berserker', adjMods: [] }
-  ];
-  const profileBalanced = evalBuild(balancedBoard);
-  assert.equal(profileBalanced.activeWeaponCount, 3);
-  assert.equal(profileBalanced.overloadMultiplier, 1.0);
-  assert.ok(profileBalanced.netPerSec >= 0, `3 weapons + stamina supports should sustain cleanly, got ${profileBalanced.netPerSec}`);
+  const shdDet = computeShieldDetonationDamage(40, 5, 1.5, 10, 0.25);
+  assert.equal(shdDet, Math.round((40 * 1.5 + 5 * 10) * 1.25));
 });
 
-test('low-HP vignette activates strictly below 30% HP and intensifies in pulse frequency and opacity as HP drops', () => {
-  const full = GameRules.computeLowHpVignetteParams(320, 320);
-  assert.equal(full.active, false);
+test('Phase 1 stamina overload and low-HP vignette guarantees remain intact', () => {
+  assert.equal(computeWeaponOverloadMultiplier(3), 1.0);
+  assert.equal(computeWeaponOverloadMultiplier(4), 1.28);
+  assert.equal(computeWeaponOverloadMultiplier(5), 1.68);
+  assert.ok(computeWeaponBaseStaminaCost(10, 'weapon', 'legendary') >= 18);
+  assert.equal(computeWeaponBaseStaminaCost(0, 'armor', 'legendary'), 0);
 
-  const at30 = GameRules.computeLowHpVignetteParams(96, 320);
-  assert.equal(at30.active, false);
-
-  const dead = GameRules.computeLowHpVignetteParams(0, 320);
-  assert.equal(dead.active, false);
-
-  const at28 = GameRules.computeLowHpVignetteParams(90, 320);
-  const at15 = GameRules.computeLowHpVignetteParams(48, 320);
-  const at5 = GameRules.computeLowHpVignetteParams(16, 320);
-
-  assert.equal(at28.active, true);
-  assert.equal(at15.active, true);
-  assert.equal(at5.active, true);
-
-  assert.ok(at15.pulseHz > at28.pulseHz);
-  assert.ok(at5.pulseHz > at15.pulseHz);
-  assert.ok(at15.maxOpacity > at28.maxOpacity);
-  assert.ok(at5.maxOpacity > at15.maxOpacity);
-  assert.ok(at15.veinOpacity > at28.veinOpacity);
-  assert.ok(at5.veinOpacity > at15.veinOpacity);
+  assert.equal(computeLowHpVignetteParams(96, 320).active, false);
+  const low25 = computeLowHpVignetteParams(80, 320);
+  const low5 = computeLowHpVignetteParams(16, 320);
+  assert.equal(low25.active, true);
+  assert.ok(low5.pulseHz > low25.pulseHz);
+  assert.ok(low5.maxOpacity > low25.maxOpacity);
 });

@@ -10,8 +10,8 @@
   <!-- 1. 登入畫面 -->
   <div id="login-overlay" class="overlay">
     <div class="lobby-card">
-      <h1>⚔️ 背包戰爭：150神兵連動版</h1>
-      <p class="subtitle">5 大職業 × 30 種道具｜正負面狀態堆疊、引爆連動與四大 Boss</p>
+      <h1>⚔️ 背包戰爭：315神兵連攜版</h1>
+      <p class="subtitle">5 大職業 × 55 專屬 + 40 通用｜鄰近星號、團隊連攜反應與四大 Boss</p>
       <div class="form-group">
         <label for="input-name">玩家暱稱</label>
         <input id="input-name" type="text" maxlength="16" placeholder="輸入暱稱（例如：勇者小明）" />
@@ -31,7 +31,7 @@
       <div class="room-lobby-header">
         <div>
           <h2>🏰 戰前大廳 — 房間：<span id="lobby-room-code" class="highlight">BOSS01</span></h2>
-          <p class="subtitle" style="margin:4px 0 0;">每個職業擁有 30 種專屬道具（疊層、增幅共鳴、引爆消耗），善用連動擊敗 Boss！</p>
+          <p class="subtitle" style="margin:4px 0 0;">每職業擁有 55 件專屬裝備（20普/15稀/10史/10傳）＋40 件全職業通用裝備，善用【鄰近星號】與 [團隊連攜] 擊敗 Boss！</p>
         </div>
         <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">⚔️ 開始討伐</button>
       </div>
@@ -47,12 +47,12 @@
       </div>
 
       <div class="lobby-section">
-        <h3>🎭 選擇你的職業（點擊查看 30 件專屬道具池）</h3>
+        <h3>🎭 選擇你的職業（點擊查看 55 件專屬道具池與 [團隊連攜] 核心）</h3>
         <div id="class-select-grid" class="class-select-grid"></div>
       </div>
 
       <div class="controls-hint">
-        <strong>狀態規則：</strong>所有正負面狀態每 2 秒自動衰減 1 層｜持續傷害每秒結算｜<kbd>Space</kbd> 戰術暫停（暫停時仍可買商店與調陣）｜<kbd>R</kbd> / <kbd>右鍵</kbd> 旋轉 90°
+        <strong>狀態與連攜規則：</strong>所有正負面狀態每 2 秒自然衰減 1 層｜【回生】與【腐化】共存每秒觸發 50%【血蝕反應】｜<kbd>Space</kbd> 戰術暫停｜<kbd>R</kbd> / <kbd>右鍵</kbd> 旋轉 90°
       </div>
     </div>
   </div>
@@ -239,6 +239,12 @@
   <div id="banner" class="banner hidden"></div>
 
   <script src="/shared/gameRules.js"></script>
+  <script src="/shared/items/berserkerItems.js"></script>
+  <script src="/shared/items/paladinItems.js"></script>
+  <script src="/shared/items/rangerItems.js"></script>
+  <script src="/shared/items/arcanistItems.js"></script>
+  <script src="/shared/items/alchemistItems.js"></script>
+  <script src="/shared/items/sharedItems.js"></script>
   <script src="/shared/classesAndItems.js"></script>
   <script src="itemSprites.js"></script>
   <script src="game.js"></script>

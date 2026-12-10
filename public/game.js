@@ -1,10 +1,11 @@
 (() => {
   const {
     RARITY_DEFS,
+    KEYWORD_STYLES,
     getShopRarityOdds,
     computeLowHpVignetteParams
   } = window.GameRules;
-  const { STATUS_DEFS, STAGES, CLASSES, ITEM_DEFS, CLASS_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
+  const { STATUS_DEFS, STAGES, CLASSES, ITEM_DEFS, CLASS_ITEMS, SHARED_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
   const { drawItemGraphic, getItemSpriteDataUrl, drawBossPortrait } = window.ItemSprites;
 
   const CELL_SIZE = 48;
@@ -22,6 +23,7 @@
   let hoveredBoardItemId = null;
 
   const floatingTexts = [];
+  const coopVfxList = [];
   const itemTriggerAnim = new Map();
   const itemPantingAnim = new Map();
   let bossShakeTimer = 0;
@@ -147,6 +149,15 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
         osc.start(now);
         osc.stop(now + 0.13);
+      } else if (kind === 'coop') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(640, now + 0.18);
+        osc.frequency.exponentialRampToValueAtTime(480, now + 0.42);
+        gain.gain.setValueAtTime(0.13, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.start(now);
+        osc.stop(now + 0.46);
       }
     } catch {
       // 忽略無音訊裝置環境錯誤
@@ -288,6 +299,71 @@
     return String(str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
 
+  function highlightKeywordsHtml(rawText) {
+    const safe = escapeHtml(rawText || '');
+    return safe.replace(/【([^】]+)】/g, (full, kw) => {
+      const st = KEYWORD_STYLES[kw] || { color: '#facc15', bg: 'rgba(250, 204, 21, 0.15)', border: '#ca8a04' };
+      return `<span class="kw-tag" style="color:${st.color};background:${st.bg};border-color:${st.border}">${full}</span>`;
+    });
+  }
+
+  function spawnCoopReactionVfx(ev) {
+    const themeMap = {
+      blood_erosion:   { primary: '#e879f9', secondary: '#e11d48', glow: '#f0abfc', popClass: 'coop-blood' },
+      blood_slash:     { primary: '#f43f5e', secondary: '#fb923c', glow: '#fda4af', popClass: 'coop-blood' },
+      holy_nova:       { primary: '#38bdf8', secondary: '#fbbf24', glow: '#7dd3fc', popClass: 'coop-holy' },
+      star_volley:     { primary: '#fde047', secondary: '#34d399', glow: '#fef08a', popClass: 'coop-volley' },
+      arcane_overload: { primary: '#c084fc', secondary: '#fbbf24', glow: '#d8b4fe', popClass: 'coop-arcane' }
+    };
+    const palette = themeMap[ev.theme] || themeMap.blood_erosion;
+    const item = ev.itemId && gameState ? gameState.boardItems.find((i) => i.id === ev.itemId) : null;
+    const origin = item ? getItemCenterPx(item) : { x: canvas.width * 0.5, y: canvas.height * 0.52 };
+
+    // 產生粒子束與雙層衝擊波
+    const particles = [];
+    for (let i = 0; i < 22; i++) {
+      const ang = (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.22;
+      const spd = 70 + Math.random() * 145;
+      particles.push({
+        x: origin.x,
+        y: origin.y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: 2.5 + Math.random() * 3.5,
+        color: i % 2 === 0 ? palette.primary : palette.secondary
+      });
+    }
+    coopVfxList.push({
+      x: origin.x,
+      y: origin.y,
+      life: 0.95,
+      maxLife: 0.95,
+      palette,
+      title: ev.title || '✨ 團隊連攜',
+      amount: ev.amount || 0,
+      particles
+    });
+
+    bossHitFlash = 0.35;
+    screenShakeTrauma = Math.min(1.0, Math.max(screenShakeTrauma, 0.35));
+    playSfx('coop');
+
+    const popParts = [];
+    if (ev.amount > 0) popParts.push(`-${ev.amount}`);
+    if (ev.heal > 0) popParts.push(`+${ev.heal}HP`);
+    if (ev.shield > 0) popParts.push(`+${ev.shield}盾`);
+    if (ev.stamGain > 0) popParts.push(`+${ev.stamGain}體`);
+    const label = `${ev.title || '✨ 團隊連攜'} ${popParts.join(' ')}`.trim();
+
+    spawnFloatingText(origin.x, Math.max(32, origin.y - 26), label, palette.glow);
+    spawnScreenDamagePop(
+      window.innerWidth * 0.5 + (Math.random() - 0.5) * 90,
+      Math.min(window.innerHeight * 0.28, 200),
+      label,
+      palette.popClass
+    );
+  }
+
   function getItemCenterPx(item) {
     const { cells } = getRotatedGeometry(item.key, item.rotation);
     let sx = 0, sy = 0;
@@ -390,14 +466,23 @@
   function initClassCards() {
     classSelectGridEl.innerHTML = '';
     for (const cls of Object.values(CLASSES)) {
-      const names = CLASS_ITEMS[cls.id].map((k) => ITEM_DEFS[k].name).join('、');
+      const keys = CLASS_ITEMS[cls.id] || [];
+      const coopNames = keys
+        .filter((k) => ITEM_DEFS[k] && ITEM_DEFS[k].coopSynergy)
+        .map((k) => ITEM_DEFS[k].name)
+        .join('、');
+      const sigTags = (cls.signatureKeywords || []).map((kw) => highlightKeywordsHtml(`【${kw}】`)).join(' ');
       const card = document.createElement('div');
       card.className = 'class-card';
       card.dataset.classId = cls.id;
       card.innerHTML = `
         <div class="class-card-head" style="color:${cls.color}">${cls.icon} ${cls.name}</div>
-        <div class="class-passive">被動：${cls.passiveDesc}</div>
-        <div class="class-items-preview"><strong>30 件專屬道具池：</strong><br/>${names}</div>
+        <div class="class-passive">${highlightKeywordsHtml(cls.passiveDesc)}</div>
+        <div class="class-items-preview">
+          <strong>${keys.length} 件專屬（20普/15稀/10史/10傳）＋${SHARED_ITEMS.length} 通用</strong><br/>
+          <div>${sigTags}</div>
+          <div style="margin-top:3px;"><span class="coop-card-tag">[團隊連攜]</span> ${coopNames}</div>
+        </div>
       `;
       card.addEventListener('click', () => sendMsg({ type: 'select_class', classId: cls.id }));
       classSelectGridEl.appendChild(card);
@@ -509,7 +594,7 @@
           const parts = [];
           let color = '#fb923c';
           if (ev.dmg > 0) {
-            const tag = ev.isBurst ? '💥引爆 ' : ev.isCrit ? '⚡暴擊 ' : '';
+            const tag = ev.isBurst ? '💥引爆 ' : ev.isComboStrike ? '⚡連擊 ' : ev.isCrit ? '⚡暴擊 ' : '';
             parts.push(`${tag}-${ev.dmg}`);
             color = ev.isBurst ? '#f43f5e' : ev.isCrit ? '#fde047' : '#ff7b54';
           }
@@ -518,6 +603,12 @@
           if (ev.stamGain > 0) { parts.push(`+${ev.stamGain}體`); if (!ev.dmg && !ev.heal) color = '#facc15'; }
           if (parts.length) spawnFloatingText(pos.x, pos.y - 12, parts.join(' '), color);
         }
+      } else if (ev.type === 'coop_reaction') {
+        spawnCoopReactionVfx(ev);
+      } else if (ev.type === 'thorns_reflect') {
+        bossHitFlash = 0.2;
+        spawnFloatingText(canvas.width * 0.5, 52, `🌵 尖刺反傷 -${ev.amount}`, '#fb923c');
+        spawnScreenDamagePop(window.innerWidth * 0.25, 115, `🌵 尖刺反傷 -${ev.amount}`, 'thorns-pop');
       } else if (ev.type === 'stamina_exhausted') {
         itemPantingAnim.set(ev.itemId, 0.55);
         const it = gameState.boardItems.find((i) => i.id === ev.itemId);
@@ -528,8 +619,8 @@
         playSfx('panting');
       } else if (ev.type === 'dot_tick') {
         spawnFloatingText(canvas.width * 0.25, 24, `☠️ 持續傷害 -${ev.amount}`, '#fb923c');
-      } else if (ev.type === 'regen_tick') {
-        spawnFloatingText(canvas.width * 0.75, 24, `🌿 再生 +${ev.amount} HP`, '#4ade80');
+      } else if (ev.type === 'revive_tick' || ev.type === 'regen_tick') {
+        spawnFloatingText(canvas.width * 0.75, 24, `🌿 回生 +${ev.amount} HP`, '#4ade80');
       } else if (ev.type === 'boss_regen') {
         spawnFloatingText(canvas.width / 2, 24, `Boss 再生 +${ev.amount} HP`, '#fb7185');
       } else if (ev.type === 'boss_attack') {
@@ -733,14 +824,17 @@
     shopListEl.innerHTML = '';
     meState.shop.forEach((slot, idx) => {
       const def = ITEM_DEFS[slot.key];
+      if (!def) return;
       const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
       const spriteUrl = getItemSpriteDataUrl(slot.key);
       const card = document.createElement('div');
-      card.className = `item-card rarity-border-${def.rarity} ${slot.bought ? 'bought' : ''}`;
+      card.className = `item-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''} ${slot.bought ? 'bought' : ''}`;
       card.dataset.rarity = def.rarity;
+      card.dataset.itemKey = def.key;
+      if (def.coopSynergy) card.dataset.coop = 'true';
       card.innerHTML = `
         <div class="item-card-top">
-          <span class="item-card-name" style="color:${rDef.color}">${def.name}</span>
+          <span class="item-card-name" style="color:${rDef.color}">${def.typeIcon || ''} ${def.name}</span>
           <span class="item-price">${def.cost}💰</span>
         </div>
         <div class="item-card-visual">
@@ -748,7 +842,10 @@
           ${buildMiniShapeHtml(def)}
         </div>
         <div class="item-card-meta">
-          <span class="item-rarity-label rarity-${def.rarity}">${rDef.name}</span>
+          <span>
+            <span class="item-rarity-label rarity-${def.rarity}">${rDef.name}</span>
+            ${def.coopSynergy ? '<span class="coop-card-tag">[團隊連攜]</span>' : `<span class="item-origin-tag ${def.isShared ? 'shared' : ''}">${def.isShared ? '通用' : def.typeName}</span>`}
+          </span>
           <span>${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}${def.staminaCost > 0 ? `｜體${def.staminaCost}` : ''}</span>
         </div>
       `;
@@ -768,14 +865,17 @@
     stashListEl.innerHTML = '';
     meState.stash.forEach((st) => {
       const def = ITEM_DEFS[st.key];
+      if (!def) return;
       const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
       const spriteUrl = getItemSpriteDataUrl(st.key);
       const card = document.createElement('div');
-      card.className = `item-card rarity-border-${def.rarity}`;
+      card.className = `item-card rarity-border-${def.rarity} ${def.coopSynergy ? 'has-coop' : ''}`;
       card.dataset.rarity = def.rarity;
+      card.dataset.itemKey = def.key;
+      if (def.coopSynergy) card.dataset.coop = 'true';
       card.innerHTML = `
         <div class="item-card-top">
-          <span class="item-card-name" style="color:${rDef.color}">${def.name}</span>
+          <span class="item-card-name" style="color:${rDef.color}">${def.typeIcon || ''} ${def.name}</span>
           <span class="muted">賣${Math.floor(def.cost / 2)}💰</span>
         </div>
         <div class="item-card-visual">
@@ -783,7 +883,10 @@
           ${buildMiniShapeHtml(def)}
         </div>
         <div class="item-card-meta">
-          <span class="item-rarity-label rarity-${def.rarity}">${rDef.name}</span>
+          <span>
+            <span class="item-rarity-label rarity-${def.rarity}">${rDef.name}</span>
+            ${def.coopSynergy ? '<span class="coop-card-tag">[團隊連攜]</span>' : `<span class="item-origin-tag">${def.typeName}</span>`}
+          </span>
           <span>${def.staminaCost > 0 ? `體 ${def.staminaCost}` : def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}</span>
         </div>
       `;
@@ -805,13 +908,14 @@
   }
 
   function showDefTooltip(def, cx, cy, boardItem = null) {
+    if (!def) return;
     const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
     let extra = '';
     if (boardItem) {
       const adj = boardItem.adjSummary || {};
       const effCd = boardItem.effectiveCooldown || def.cooldown;
       const effStam = boardItem.effectiveStaminaCost !== undefined ? boardItem.effectiveStaminaCost : def.staminaCost;
-      extra = `<div style="margin-top:4px;color:#93c5fd;">
+      extra = `<div style="margin-top:6px;padding-top:5px;border-top:1px solid #263148;color:#93c5fd;">
         放置者：${escapeHtml(boardItem.ownerName)}（${CLASSES[boardItem.ownerClassId].name}）<br/>
         ${boardItem.removeLockRemaining > 0 ? `🔒 ${boardItem.removeLockRemaining.toFixed(1)}s 後可拔出（可自由移動）` : '✅ 可自由移動與拔出'}
         ${def.staminaCost > 0 ? `<br/>實際耗體：${effStam}（基礎 ${def.staminaCost}）` : ''}
@@ -823,17 +927,38 @@
         ${adj.staminaReducePct > 0 ? `<br/>鄰接減耗輔助：-${adj.staminaReducePct}% 體力消耗` : ''}
       </div>`;
     }
+
+    const coopBoxHtml = def.coopSynergy
+      ? `<div class="tooltip-coop-box"><strong>✨ [團隊連攜] ${escapeHtml(def.coopSynergy.label)}：</strong>${highlightKeywordsHtml(def.coopSynergy.summary)}</div>`
+      : '';
+
+    tooltipEl.classList.toggle('coop-tooltip', Boolean(def.coopSynergy));
     tooltipEl.innerHTML = `
-      <div class="tooltip-title" style="color:${rDef.color}">[${rDef.name}] ${def.name}（${def.cost}💰｜${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}${def.staminaCost > 0 ? `｜耗體 ${def.staminaCost}` : ''}）</div>
-      <div>${def.desc}</div>
+      <div class="tooltip-head">
+        <span class="tooltip-title" style="color:${rDef.color}">${def.typeIcon || ''} [${rDef.name}] ${escapeHtml(def.name)}</span>
+        ${def.coopSynergy ? '<span class="tooltip-coop-badge">[團隊連攜]</span>' : ''}
+      </div>
+      <div class="tooltip-submeta">
+        <span>${escapeHtml(def.clsName || '')}</span>
+        <span>類型：${escapeHtml(def.typeName || def.type)}</span>
+        <span>${def.cost}💰</span>
+        <span>${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動光環'}</span>
+        ${def.staminaCost > 0 ? `<span style="color:#fde047;">耗體 ${def.staminaCost}</span>` : ''}
+      </div>
+      <div class="tooltip-desc">${highlightKeywordsHtml(def.desc)}</div>
+      ${coopBoxHtml}
       ${extra}
     `;
     tooltipEl.classList.remove('hidden');
     moveTooltip(cx, cy);
   }
   function moveTooltip(cx, cy) {
-    tooltipEl.style.left = `${Math.min(window.innerWidth - 290, cx + 14)}px`;
-    tooltipEl.style.top = `${Math.min(window.innerHeight - 150, cy + 14)}px`;
+    const w = tooltipEl.offsetWidth || 320;
+    const h = tooltipEl.offsetHeight || 160;
+    const left = Math.max(10, Math.min(window.innerWidth - w - 12, cx + 14));
+    const top = Math.max(10, Math.min(window.innerHeight - h - 12, cy + 14));
+    tooltipEl.style.left = `${left}px`;
+    tooltipEl.style.top = `${top}px`;
   }
   function hideTooltip() { tooltipEl.classList.add('hidden'); }
 
@@ -1051,6 +1176,71 @@
       }
     }
 
+    // 渲染高回饋【團隊連攜】衝擊波、粒子束與向 Boss 湧升的能量光柱
+    for (let i = coopVfxList.length - 1; i >= 0; i--) {
+      const fx = coopVfxList[i];
+      fx.life -= dt;
+      if (fx.life <= 0) {
+        coopVfxList.splice(i, 1);
+        continue;
+      }
+      const p = 1 - fx.life / fx.maxLife;
+      const fade = Math.max(0, 1 - p * p);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      // 外圈與內圈雙層衝擊波
+      const r1 = 18 + p * 175;
+      const r2 = 10 + p * 115;
+      ctx.strokeStyle = fx.palette.primary;
+      ctx.lineWidth = 4.5 * fade;
+      ctx.globalAlpha = fade * 0.85;
+      ctx.shadowColor = fx.palette.glow;
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, r1, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = fx.palette.secondary;
+      ctx.lineWidth = 3 * fade;
+      ctx.globalAlpha = fade * 0.9;
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, r2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 向頂端 Boss 衝擊的雙螺旋能量光束
+      const beamGrad = ctx.createLinearGradient(fx.x, fx.y, canvas.width * 0.5, 0);
+      beamGrad.addColorStop(0, fx.palette.primary);
+      beamGrad.addColorStop(0.5, fx.palette.secondary);
+      beamGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.strokeStyle = beamGrad;
+      ctx.lineWidth = 10 * fade;
+      ctx.globalAlpha = fade * 0.72;
+      ctx.beginPath();
+      ctx.moveTo(fx.x, fx.y);
+      ctx.quadraticCurveTo(
+        fx.x + Math.sin(p * Math.PI * 4) * 34,
+        fx.y * 0.5,
+        canvas.width * 0.5,
+        0
+      );
+      ctx.stroke();
+
+      // 爆散粒子
+      for (const pt of fx.particles) {
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= 0.96;
+        pt.vy *= 0.96;
+        ctx.fillStyle = pt.color;
+        ctx.globalAlpha = fade;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size * fade, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     for (let i = floatingTexts.length - 1; i >= 0; i--) {
       const ft = floatingTexts[i];
       ft.life -= dt;
@@ -1163,13 +1353,19 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillText(def.name, center.x, center.y + 15);
 
+    if (def.coopSynergy) {
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillStyle = '#f0abfc';
+      ctx.fillText('✦連攜', center.x, center.y - 16);
+    }
+
     if (item.outOfStamina) {
       ctx.font = 'bold 10px Microsoft JhengHei, sans-serif';
       ctx.fillStyle = '#0f172a';
       ctx.fillText('💦喘氣中', center.x + 1, center.y - 15);
       ctx.fillStyle = '#fca5a5';
       ctx.fillText('💦喘氣中', center.x, center.y - 16);
-    } else if (item.removeLockRemaining > 0) {
+    } else if (item.removeLockRemaining > 0 && !def.coopSynergy) {
       ctx.font = 'bold 9px sans-serif';
       ctx.fillStyle = '#fde047';
       ctx.fillText(`🔒${item.removeLockRemaining.toFixed(1)}s`, center.x, center.y - 16);

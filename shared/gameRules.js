@@ -17,7 +17,7 @@
       bg: 'rgba(100, 116, 139, 0.14)',
       badgeBg: '#334155',
       weaponStamMult: 1.15,
-      weaponStamMin: 4
+      weaponStamMin: 4.5
     },
     rare: {
       id: 'rare',
@@ -39,7 +39,7 @@
       bg: 'rgba(192, 132, 252, 0.16)',
       badgeBg: '#581c87',
       weaponStamMult: 1.8,
-      weaponStamMin: 12
+      weaponStamMin: 12.5
     },
     legendary: {
       id: 'legendary',
@@ -54,6 +54,16 @@
     }
   };
 
+  // 道具定位類型
+  const ITEM_TYPE_DEFS = {
+    weapon:    { id: 'weapon',    name: '武器',   icon: '⚔️', color: '#f87171' },
+    armor:     { id: 'armor',     name: '防具',   icon: '🛡️', color: '#60a5fa' },
+    accessory: { id: 'accessory', name: '飾品',   icon: '💍', color: '#facc15' },
+    potion:    { id: 'potion',    name: '藥水',   icon: '🧪', color: '#4ade80' },
+    relic:     { id: 'relic',     name: '魔導器', icon: '🔮', color: '#c084fc' },
+    food:      { id: 'food',      name: '食物',   icon: '🍖', color: '#fb923c' }
+  };
+
   // Boss 剩餘血量百分比 -> 商店四稀有度動態機率節點（線性插值，總和必為 100）
   const ODDS_ANCHORS = [
     { hpPct: 100, common: 65, rare: 25, epic: 8, legendary: 2 },
@@ -62,6 +72,15 @@
     { hpPct: 25, common: 16, rare: 29, epic: 33, legendary: 22 },
     { hpPct: 0, common: 8, rare: 22, epic: 38, legendary: 32 }
   ];
+
+  // 跨職業商店抽選權重設定：專屬職業核心詞條大幅提高出現率
+  const SHOP_SOURCE_WEIGHTS = {
+    ownClass: 72,       // 本職業專屬池 72%
+    shared: 22,         // 全職業共用池 22%
+    crossClass: 6,      // 跨職業池 6%（但他職核心詞條權重極低）
+    ownCoreBoost: 1.65, // 本職核心詞條內部權重加成
+    otherCorePenalty: 0.12 // 跨職業抽到他職核心詞條的極低權重
+  };
 
   // 嚴格體力控管與武器上限參數
   const STAMINA_CONFIG = {
@@ -73,13 +92,41 @@
     minCostMultiplier: 0.35
   };
 
+  // 關鍵詞條高亮色彩表（供 Tooltip 與提示系統共用）
+  const KEYWORD_STYLES = {
+    '護盾引爆': { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.18)', border: '#0284c7' },
+    '尖刺':     { color: '#fb923c', bg: 'rgba(251, 146, 60, 0.18)', border: '#ea580c' },
+    '尖刺反傷': { color: '#fb923c', bg: 'rgba(251, 146, 60, 0.20)', border: '#ea580c' },
+    '堅壁':     { color: '#60a5fa', bg: 'rgba(96, 165, 250, 0.18)', border: '#2563eb' },
+    '流血':     { color: '#fb7185', bg: 'rgba(244, 63, 94, 0.20)',  border: '#e11d48' },
+    '暴擊連擊': { color: '#f43f5e', bg: 'rgba(244, 63, 94, 0.22)',  border: '#e11d48' },
+    '嗜血連擊': { color: '#f43f5e', bg: 'rgba(244, 63, 94, 0.22)',  border: '#e11d48' },
+    '血蝕':     { color: '#e879f9', bg: 'rgba(217, 70, 239, 0.24)', border: '#c026d3' },
+    '血蝕反應': { color: '#f0abfc', bg: 'rgba(192, 38, 211, 0.26)', border: '#d946ef' },
+    '戰意':     { color: '#f97316', bg: 'rgba(249, 115, 22, 0.18)', border: '#c2410c' },
+    '破甲':     { color: '#fca5a5', bg: 'rgba(239, 68, 68, 0.18)',  border: '#dc2626' },
+    '武器賦能': { color: '#c084fc', bg: 'rgba(192, 132, 252, 0.20)', border: '#9333ea' },
+    '賦能':     { color: '#c084fc', bg: 'rgba(192, 132, 252, 0.20)', border: '#9333ea' },
+    '魔力共鳴': { color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.20)', border: '#7c3aed' },
+    '熾灼':     { color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.20)', border: '#d97706' },
+    '獵印':     { color: '#fde047', bg: 'rgba(250, 204, 21, 0.20)', border: '#ca8a04' },
+    '專注':     { color: '#facc15', bg: 'rgba(250, 204, 21, 0.18)', border: '#ca8a04' },
+    '迅捷':     { color: '#34d399', bg: 'rgba(52, 211, 153, 0.18)', border: '#059669' },
+    '回生':     { color: '#4ade80', bg: 'rgba(74, 222, 128, 0.20)', border: '#16a34a' },
+    '生命連結': { color: '#86efac', bg: 'rgba(74, 222, 128, 0.22)', border: '#15803d' },
+    '腐化':     { color: '#a3e635', bg: 'rgba(132, 204, 22, 0.20)', border: '#65a30d' },
+    '虛弱':     { color: '#d8b4fe', bg: 'rgba(168, 85, 247, 0.18)', border: '#7e22ce' },
+    '體力回復': { color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.20)', border: '#0d9488' },
+    '體力灌注': { color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.22)', border: '#0d9488' },
+    '減耗':     { color: '#5eead4', bg: 'rgba(45, 212, 191, 0.18)', border: '#0f766e' },
+    '引爆':     { color: '#fb7185', bg: 'rgba(244, 63, 94, 0.22)',  border: '#be123c' },
+    '鄰近星號': { color: '#fef08a', bg: 'rgba(250, 204, 21, 0.18)', border: '#eab308' }
+  };
+
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
   }
 
-  /**
-   * 依道具費用（或顯式指定）歸類四個稀有度
-   */
   function classifyItemRarity(rawItem) {
     if (rawItem.rarity && RARITY_DEFS[rawItem.rarity]) return rawItem.rarity;
     const cost = Number(rawItem.cost) || 5;
@@ -110,14 +157,12 @@
     const span = hi.hpPct - lo.hpPct || 1;
     const t = clamp((hi.hpPct - pct) / span, 0, 1);
 
-    const raw = {};
     const floored = {};
     const remainders = [];
     let sum = 0;
 
     for (const r of RARITY_ORDER) {
       const val = hi[r] + (lo[r] - hi[r]) * t;
-      raw[r] = val;
       floored[r] = Math.floor(val);
       sum += floored[r];
       remainders.push({ r, frac: val - floored[r] });
@@ -139,9 +184,6 @@
     };
   }
 
-  /**
-   * 依機率表抽取單一稀有度
-   */
   function pickRarityByOdds(odds, rng = Math.random) {
     const roll = rng() * 100;
     let acc = 0;
@@ -152,8 +194,101 @@
     return 'common';
   }
 
+  function pickWeightedKey(keys, itemDefs, weightFn, rng = Math.random) {
+    if (!keys || keys.length === 0) return null;
+    let total = 0;
+    const weights = new Array(keys.length);
+    for (let i = 0; i < keys.length; i++) {
+      const w = Math.max(0.01, weightFn(itemDefs ? itemDefs[keys[i]] : null));
+      weights[i] = w;
+      total += w;
+    }
+    let roll = rng() * total;
+    for (let i = 0; i < keys.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) return keys[i];
+    }
+    return keys[keys.length - 1];
+  }
+
   /**
-   * 依 Boss 剩餘血量百分比為指定職業抽取商店欄位
+   * 依 Boss 剩餘血量百分比 + 職業專屬權重抽選商店欄位：
+   * - 本職業專屬池佔 72%（核心詞條道具權重 ×1.65）
+   * - 全職業共用池佔 22%
+   * - 跨職業池佔 6%（他職核心詞條權重降至 ×0.12，保持職業不可替代性）
+   */
+  function rollShopWithClassWeights({
+    classId,
+    classBucketsByClass,
+    sharedBuckets,
+    itemDefs,
+    slotsCount = 4,
+    bossHpPercent = 100,
+    rng = Math.random
+  }) {
+    const odds = getShopRarityOdds(bossHpPercent);
+    const shop = [];
+    const picked = new Set();
+    const allClassIds = Object.keys(classBucketsByClass || {});
+    const otherClassIds = allClassIds.filter((c) => c !== classId);
+
+    const ownPoolBuckets = (classBucketsByClass && classBucketsByClass[classId]) || {};
+
+    for (let i = 0; i < slotsCount; i++) {
+      let chosenKey = null;
+
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const rarity = pickRarityByOdds(odds, rng);
+        const srcRoll = rng() * 100;
+        let candidate = null;
+
+        if (srcRoll < SHOP_SOURCE_WEIGHTS.ownClass) {
+          const bucket = ownPoolBuckets[rarity] || [];
+          candidate = pickWeightedKey(
+            bucket,
+            itemDefs,
+            (def) => (def && def.isClassCore ? SHOP_SOURCE_WEIGHTS.ownCoreBoost : 1.0),
+            rng
+          );
+        } else if (srcRoll < SHOP_SOURCE_WEIGHTS.ownClass + SHOP_SOURCE_WEIGHTS.shared) {
+          const bucket = (sharedBuckets && sharedBuckets[rarity]) || [];
+          candidate = pickWeightedKey(bucket, itemDefs, () => 1.0, rng);
+        } else if (otherClassIds.length > 0) {
+          const crossKeys = [];
+          for (const oc of otherClassIds) {
+            const b = (classBucketsByClass[oc] && classBucketsByClass[oc][rarity]) || [];
+            for (const k of b) crossKeys.push(k);
+          }
+          candidate = pickWeightedKey(
+            crossKeys,
+            itemDefs,
+            (def) => (def && def.isClassCore ? SHOP_SOURCE_WEIGHTS.otherCorePenalty : 1.0),
+            rng
+          );
+        }
+
+        if (!candidate) {
+          const fallbackBucket = ownPoolBuckets[rarity] || (sharedBuckets && sharedBuckets[rarity]) || [];
+          candidate = pickWeightedKey(fallbackBucket, itemDefs, () => 1.0, rng);
+        }
+
+        if (candidate) {
+          chosenKey = candidate;
+          if (!picked.has(candidate)) break;
+        }
+      }
+
+      if (chosenKey) {
+        picked.add(chosenKey);
+        shop.push({ key: chosenKey, bought: false });
+      }
+    }
+
+    return { shop, odds };
+  }
+
+  /**
+   * 向下相容舊版簡易商店抽選 API
    */
   function rollShopWithOdds(classBuckets, fullPool, slotsCount, bossHpPercent, rng = Math.random) {
     const odds = getShopRarityOdds(bossHpPercent);
@@ -184,10 +319,6 @@
     return { shop, odds };
   }
 
-  /**
-   * 計算武器調整後的基礎體力消耗（高階武器消耗顯著提升）
-   * 非武器或 0 體力陷阱類道具維持原值
-   */
   function computeWeaponBaseStaminaCost(rawStam, type, rarity) {
     const base = Number(rawStam) || 0;
     if (base <= 0 || type !== 'weapon') return base;
@@ -196,13 +327,6 @@
     return Math.round(scaled * 2) / 2;
   }
 
-  /**
-   * 多武器負荷懲罰倍率：
-   * 1~3 把主力武器：1.00x（健康核心配置）
-   * 4 把主力武器：1.28x（警戒負荷，需搭配回體/減耗輔助）
-   * 5 把主力武器：1.68x（嚴重過載，未配輔助會頻繁喘氣）
-   * 6+ 把主力武器：每多 1 把再 +0.48x
-   */
   function computeWeaponOverloadMultiplier(activeWeaponCount) {
     const count = Math.max(0, Math.floor(Number(activeWeaponCount) || 0));
     if (count <= STAMINA_CONFIG.weaponSoftCap) return 1.0;
@@ -211,9 +335,6 @@
     return Number((1.68 + (count - 5) * 0.48).toFixed(2));
   }
 
-  /**
-   * 評估目前背包上的主力武器數、負荷倍率與體力收支
-   */
   function evaluateBoardStaminaProfile(boardItems, itemDefs, evaluateItemFn) {
     let activeWeaponCount = 0;
     let passiveRegenBonus = 0;
@@ -277,6 +398,31 @@
   }
 
   /**
+   * 團隊連攜計算：回生 × 腐化 -> 【血蝕反應】
+   * 將全隊回生/治療量的 convertRatio（預設 50%，可被團隊連攜道具增幅）轉化為無視護甲的血蝕傷害
+   */
+  function computeBloodErosionDamage(healAmount, corruptStacks, convertRatio = 0.5, allyClassBonus = 0) {
+    const heal = Math.max(0, Number(healAmount) || 0);
+    const corr = Math.max(0, Number(corruptStacks) || 0);
+    if (heal <= 0 || corr <= 0) return 0;
+    const ratio = clamp(Number(convertRatio) || 0.5, 0.25, 1.25);
+    const corrScale = 1 + Math.min(1.5, corr * 0.08);
+    const allyScale = 1 + Math.max(0, allyClassBonus);
+    return Math.max(1, Math.round(heal * ratio * corrScale * allyScale));
+  }
+
+  /**
+   * 團隊連攜計算：聖騎士【護盾引爆】
+   */
+  function computeShieldDetonationDamage(shieldConsumed, thornsStacks = 0, shieldMult = 1.4, thornsMult = 6, allyBonus = 0) {
+    const shd = Math.max(0, Number(shieldConsumed) || 0);
+    const th = Math.max(0, Number(thornsStacks) || 0);
+    if (shd <= 0 && th <= 0) return 0;
+    const raw = shd * shieldMult + th * thornsMult;
+    return Math.max(1, Math.round(raw * (1 + Math.max(0, allyBonus))));
+  }
+
+  /**
    * 瀕死壓迫感濾鏡參數：
    * HP >= 30%：關閉
    * 0 < HP < 30%：暗紅血絲暗角持續脈動，血量越低頻率越快、越深
@@ -315,15 +461,21 @@
   return {
     RARITY_ORDER,
     RARITY_DEFS,
+    ITEM_TYPE_DEFS,
     ODDS_ANCHORS,
+    SHOP_SOURCE_WEIGHTS,
     STAMINA_CONFIG,
+    KEYWORD_STYLES,
     classifyItemRarity,
     getShopRarityOdds,
     pickRarityByOdds,
+    rollShopWithClassWeights,
     rollShopWithOdds,
     computeWeaponBaseStaminaCost,
     computeWeaponOverloadMultiplier,
     evaluateBoardStaminaProfile,
+    computeBloodErosionDamage,
+    computeShieldDetonationDamage,
     computeLowHpVignetteParams
   };
 });

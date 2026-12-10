@@ -14,26 +14,26 @@
     return entry;
   }
 
-  // 依據道具名稱關鍵字自動配對武器/飾品外觀（涵蓋全 150 種道具）
+  // 依據道具名稱與類型自動配對外觀（涵蓋全 315 種道具）
   function getVisualKind(def) {
-    const n = def.name;
+    const n = def.name || '';
+    if (def.type === 'food') return 'food';
     if (n.includes('斧') || n.includes('鐮')) return 'axe';
     if (n.includes('鎚') || n.includes('錘') || n.includes('鐘')) return 'hammer';
-    if (n.includes('巨劍') || n.includes('大劍') || n.includes('長刀') || n.includes('聖劍')) return 'greatsword';
-    if (n.includes('劍') || n.includes('刃') || n.includes('匕')) return 'sword';
-    if (n.includes('槍') || n.includes('戟') || n.includes('針')) return 'lance';
-    if (n.includes('弓') || n.includes('弩') || n.includes('箭')) return 'bow';
-    if (n.includes('杖') || n.includes('線圈') || n.includes('燈')) return 'staff';
-    if (n.includes('書') || n.includes('卷') || n.includes('聖典') || n.includes('法典')) return 'book';
-    if (n.includes('盾') || n.includes('鎧') || n.includes('壁壘') || n.includes('罩')) return 'towershield';
-    if (n.includes('瓶') || n.includes('藥') || n.includes('飲') || n.includes('液') || n.includes('杯') || n.includes('盃') || n.includes('水') || n.includes('彈')) return 'potion';
-    // 純被動小飾品類
-    if (n.includes('磨刀石') || n.includes('研缽')) return 'whetstone';
+    if (n.includes('巨劍') || n.includes('大劍') || n.includes('長刀') || n.includes('聖劍') || n.includes('闊劍')) return 'greatsword';
+    if (n.includes('劍') || n.includes('刃') || n.includes('匕') || n.includes('刀')) return 'sword';
+    if (n.includes('槍') || n.includes('戟') || n.includes('矛') || n.includes('針')) return 'lance';
+    if (n.includes('弓') || n.includes('弩') || n.includes('箭塔')) return 'bow';
+    if (n.includes('杖') || n.includes('燈') || n.includes('法書') || n.includes('砲')) return 'staff';
+    if (n.includes('書') || n.includes('卷') || n.includes('聖典') || n.includes('法典') || n.includes('祈禱')) return 'book';
+    if (def.type === 'armor' || n.includes('盾') || n.includes('鎧') || n.includes('甲') || n.includes('壁壘') || n.includes('罩') || n.includes('袍') || n.includes('盔')) return 'towershield';
+    if (def.type === 'potion' || n.includes('瓶') || n.includes('藥') || n.includes('飲') || n.includes('液') || n.includes('杯') || n.includes('盃') || n.includes('水') || n.includes('壺') || n.includes('泉') || n.includes('露')) return 'potion';
+    if (n.includes('磨刀石') || n.includes('磨石') || n.includes('研缽')) return 'whetstone';
     if (n.includes('羽') || n.includes('翼')) return 'feather';
-    if (n.includes('箭袋')) return 'quiver';
-    if (n.includes('旗') || n.includes('披風')) return 'banner';
-    if (n.includes('圖騰') || n.includes('鬼面') || n.includes('碑')) return 'totem';
-    if (n.includes('坩堝') || n.includes('鍋') || n.includes('爐') || n.includes('蒸餾')) return 'cauldron';
+    if (n.includes('箭袋') || n.includes('箭匣')) return 'quiver';
+    if (n.includes('旗') || n.includes('披風') || n.includes('斗篷')) return 'banner';
+    if (n.includes('圖騰') || n.includes('鬼面') || n.includes('碑') || n.includes('鼓') || n.includes('號角') || n.includes('笛')) return 'totem';
+    if (n.includes('坩堝') || n.includes('鍋') || n.includes('爐') || n.includes('蒸餾') || n.includes('釜')) return 'cauldron';
     return 'gem';
   }
 
@@ -93,9 +93,35 @@
       ctx.beginPath();
       ctx.arc(0, 3, 13, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#4ade80';
+      ctx.fillStyle = def.coopSynergy ? '#e879f9' : '#4ade80';
       ctx.beginPath();
       ctx.ellipse(0, -6, 11, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'food') {
+      ctx.fillStyle = '#d97706';
+      ctx.beginPath();
+      ctx.ellipse(0, 3, 14, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 10, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else if (kind === 'potion') {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(-3.5, -15, 7, 5);
+      ctx.fillStyle = def.color;
+      ctx.beginPath();
+      ctx.arc(0, 3, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath();
+      ctx.arc(-4, -1, 3, 0, Math.PI * 2);
       ctx.fill();
     } else {
       ctx.fillStyle = def.color;
@@ -190,7 +216,10 @@
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
 
-    if (def.type === 'passive') {
+    // 飾品、純被動、食物、藥水與魔導器直接繪製高辨識度物品圖示
+    if (def.type === 'accessory' || def.type === 'food' || def.type === 'potion' || (def.type === 'relic' && def.cooldown === 0)) {
+      const bounce = swingProgress > 0 ? -Math.sin(swingProgress * Math.PI) * 4 : 0;
+      ctx.translate(0, bounce);
       drawAccessoryOnly(ctx, def, kind);
       ctx.restore();
       return;

@@ -155,16 +155,16 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 .class-card:hover { transform: translateY(-2px); border-color: #64748b; }
 .class-card.selected { border-color: #facc15; background: #1f2638; box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.2); }
 .class-card-head { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; }
-.class-passive { font-size: 11px; color: #86efac; line-height: 1.35; min-height: 44px; }
+.class-passive { font-size: 11px; color: #86efac; line-height: 1.4; min-height: 44px; }
+.class-passive .kw-tag { font-size: 10px; padding: 0 3px; }
 .class-items-preview {
   font-size: 10.5px;
   color: #94a3b8;
-  line-height: 1.35;
+  line-height: 1.42;
   border-top: 1px solid #263045;
-  padding-top: 5px;
-  max-height: 76px;
-  overflow-y: auto;
+  padding-top: 6px;
 }
+.class-items-preview .kw-tag { font-size: 10px; padding: 0 3px; }
 
 /* 主戰鬥版面 */
 #game-container {
@@ -475,6 +475,31 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   color: #7dd3fc;
   font-size: 21px;
 }
+.screen-dmg-pop.coop-blood {
+  color: #f0abfc;
+  font-size: 32px;
+  text-shadow: 0 0 18px rgba(217, 70, 239, 0.95), 0 2px 0 #000, -2px 0 0 #000, 2px 0 0 #000, 0 -2px 0 #000;
+}
+.screen-dmg-pop.coop-holy {
+  color: #7dd3fc;
+  font-size: 31px;
+  text-shadow: 0 0 18px rgba(56, 189, 248, 0.95), 0 2px 0 #000, -2px 0 0 #000, 2px 0 0 #000, 0 -2px 0 #000;
+}
+.screen-dmg-pop.coop-arcane {
+  color: #d8b4fe;
+  font-size: 31px;
+  text-shadow: 0 0 18px rgba(168, 85, 247, 0.95), 0 2px 0 #000, -2px 0 0 #000, 2px 0 0 #000, 0 -2px 0 #000;
+}
+.screen-dmg-pop.coop-volley {
+  color: #fde047;
+  font-size: 30px;
+  text-shadow: 0 0 16px rgba(250, 204, 21, 0.9), 0 2px 0 #000, -2px 0 0 #000, 2px 0 0 #000, 0 -2px 0 #000;
+}
+.screen-dmg-pop.thorns-pop {
+  color: #fb923c;
+  font-size: 22px;
+}
+
 @keyframes dmgPopRise {
   0% {
     opacity: 0;
@@ -494,20 +519,106 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   }
 }
 
+/* [團隊連攜] 卡片與懸停標籤 */
+.item-card.has-coop {
+  box-shadow: 0 0 14px rgba(217, 70, 239, 0.28);
+}
+.coop-card-tag {
+  display: inline-block;
+  padding: 0px 4px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fdf4ff;
+  background: linear-gradient(135deg, #c026d3, #e11d48);
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+.item-origin-tag {
+  font-size: 9.5px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+.item-origin-tag.shared {
+  color: #cbd5e1;
+}
+
 .tooltip {
   position: fixed;
   pointer-events: none;
   z-index: 200;
-  max-width: 300px;
-  background: rgba(15, 20, 30, 0.96);
+  max-width: 340px;
+  background: rgba(13, 18, 28, 0.97);
   border: 1px solid #475569;
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: 10px;
+  padding: 10px 12px;
   font-size: 12px;
-  line-height: 1.45;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+  line-height: 1.5;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
 }
-.tooltip-title { font-weight: 700; font-size: 13px; margin-bottom: 4px; color: #facc15; }
+.tooltip.coop-tooltip {
+  border-color: #d946ef;
+  box-shadow: 0 14px 36px rgba(192, 38, 211, 0.32);
+}
+.tooltip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.tooltip-title { font-weight: 800; font-size: 13.5px; color: #facc15; }
+.tooltip-coop-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(135deg, #c026d3, #e11d48);
+  box-shadow: 0 0 10px rgba(217, 70, 239, 0.55);
+  white-space: nowrap;
+}
+.tooltip-submeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid #263148;
+  font-variant-numeric: tabular-nums;
+}
+.tooltip-desc {
+  color: #e2e8f0;
+  line-height: 1.55;
+}
+.kw-tag {
+  display: inline-block;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 4px;
+  font-weight: 800;
+  font-size: 11.5px;
+  border: 1px solid transparent;
+  line-height: 1.35;
+}
+.tooltip-coop-box {
+  margin-top: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(192, 38, 211, 0.16), rgba(225, 29, 72, 0.14));
+  border: 1px solid rgba(217, 70, 239, 0.5);
+  color: #f5d0fe;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.tooltip-coop-box strong {
+  color: #f0abfc;
+}
 
 .banner {
   position: fixed;
