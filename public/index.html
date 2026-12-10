@@ -459,12 +459,47 @@
   </div>
   <div id="touch-drag-ghost" class="touch-drag-ghost hidden" aria-hidden="true"></div>
 
+  <!-- 即時聊天室與初音／夢子／蕾米表情貼圖系統（大廳與戰鬥共用） -->
+  <div id="chat-live-toast" class="chat-live-toast" aria-live="polite"></div>
+
+  <div id="chat-dock" class="chat-dock hidden" aria-label="房間即時聊天室">
+    <div id="chat-panel" class="chat-panel hidden" role="region" aria-label="聊天室視窗">
+      <div class="chat-panel-header">
+        <div class="chat-header-title">
+          <span>💬 房間聊天室</span>
+          <span id="chat-room-tag" class="chat-room-tag">TEST01</span>
+        </div>
+        <button id="btn-close-chat" type="button" class="chat-icon-btn" title="收合聊天室 (ESC)" aria-label="收合聊天室">✕</button>
+      </div>
+
+      <div id="chat-messages" class="chat-messages" role="log" aria-live="polite"></div>
+
+      <div id="chat-sticker-tray" class="chat-sticker-tray hidden" aria-label="角色表情貼圖面板">
+        <div id="chat-sticker-tabs" class="chat-sticker-tabs" role="tablist"></div>
+        <div id="chat-sticker-grid" class="chat-sticker-grid"></div>
+      </div>
+
+      <div class="chat-input-bar">
+        <button id="btn-toggle-stickers" type="button" class="btn-sticker-toggle" title="開啟初音・夢子・蕾米貼圖與快捷語" aria-label="開啟貼圖面板">😊 貼圖</button>
+        <input id="chat-input" class="chat-input" type="text" maxlength="140" placeholder="輸入訊息與隊友聊天…" autocomplete="off" />
+        <button id="btn-chat-send" type="button" class="btn-chat-send">送出</button>
+      </div>
+    </div>
+
+    <button id="btn-toggle-chat" type="button" class="btn-chat-fab" aria-expanded="false" aria-controls="chat-panel">
+      <span class="chat-fab-icon" aria-hidden="true">💬</span>
+      <span class="chat-fab-label">聊天室</span>
+      <span id="chat-unread-badge" class="chat-unread-badge hidden">0</span>
+    </button>
+  </div>
+
   <div id="tooltip" class="tooltip hidden"></div>
   <div id="banner" class="banner hidden"></div>
 
   <script src="/shared/gameRules.js"></script>
   <script src="/shared/audioLimiter.js"></script>
   <script src="/shared/touchGesture.js"></script>
+  <script src="/shared/chatStickers.js"></script>
   <script src="/shared/giIconMapper.js"></script>
   <script src="/shared/giIconBundle.js"></script>
   <script src="/shared/items/berserkerItems.js"></script>

@@ -363,6 +363,45 @@ test('Mobile TouchGesture: hold-and-drag + second-finger tap-to-rotate + scaled 
   assert.equal(ctrl.getSnapshot(), null);
 });
 
+test('Room Chat & Anime Stickers (Miku, Yumeko, Remilia): catalog integrity, sanitization, and rate limiting', () => {
+  const {
+    CHAT_CONFIG,
+    CHAT_STICKERS,
+    CHAT_STICKER_MAP,
+    QUICK_EMOTES,
+    validateChatPayload,
+    createChatRateLimiter
+  } = require('./chatStickers');
 
+  const chars = new Set(CHAT_STICKERS.map((s) => s.charId));
+  assert.ok(chars.has('miku') && chars.has('yumeko') && chars.has('remilia'), 'must include Miku, Yumeko, and Remilia stickers');
+  assert.ok(CHAT_STICKERS.length >= 9, 'expected at least 9 character stickers');
+  assert.ok(QUICK_EMOTES.length >= 6, 'expected quick battle emotes');
+  for (const st of CHAT_STICKERS) {
+    assert.ok(st.src.startsWith('/src/assets/images/'), `sticker ${st.id} must point to local image asset`);
+    assert.equal(CHAT_STICKER_MAP[st.id], st);
+  }
 
+  assert.equal(validateChatPayload({ text: '   \n\t  ' }).ok, false);
+  assert.equal(validateChatPayload({ stickerId: 'does_not_exist' }).ok, false);
 
+  const clean = validateChatPayload({ text: '  哈囉\u0007\n 隊友  ' + 'x'.repeat(200) });
+  assert.equal(clean.ok, true);
+  assert.equal(clean.text.length, CHAT_CONFIG.maxTextLength);
+  assert.ok(!clean.text.includes('\u0007'));
+  assert.equal(clean.stickerId, null);
+
+  const stickerOnly = validateChatPayload({ stickerId: 'miku_cheer' });
+  assert.equal(stickerOnly.ok, true);
+  assert.equal(stickerOnly.text, '');
+  assert.equal(stickerOnly.stickerId, 'miku_cheer');
+
+  const limiter = createChatRateLimiter({ rateLimitMs: 400, burstLimit: 3, burstWindowMs: 3000 });
+  assert.equal(limiter.allow('p1', 1000).ok, true);
+  assert.equal(limiter.allow('p1', 1100).ok, false, 'too fast within rateLimitMs');
+  assert.equal(limiter.allow('p1', 1500).ok, true);
+  assert.equal(limiter.allow('p1', 2000).ok, true);
+  assert.equal(limiter.allow('p1', 2500).ok, false, 'exceeds burstLimit within burstWindowMs');
+  assert.equal(limiter.allow('p2', 2500).ok, true, 'rate limits are isolated per player');
+  assert.equal(limiter.allow('p1', 4200).ok, true, 'recovers after burst window passes');
+});

@@ -34,6 +34,12 @@ const {
   SHARED_ITEMS_BY_RARITY,
   getRotatedGeometry
 } = require('./shared/classesAndItems');
+const {
+  CHAT_CONFIG,
+  CHAT_STICKER_MAP,
+  validateChatPayload,
+  createChatRateLimiter
+} = require('./shared/chatStickers');
 
 function extractGiSvgData(iconFn) {
   if (typeof iconFn !== 'function') return null;
@@ -312,10 +318,26 @@ function createRoom(code) {
     staminaProfile: null,
     boss: buildBossForStage(1),
     metrics: { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] },
-    pendingEvents: []
+    pendingEvents: [],
+    chatHistory: [],
+    chatLimiter: createChatRateLimiter()
   };
   refreshStaminaProfile(room);
   return room;
+}
+
+function broadcastChatMessage(room, chatMessage) {
+  if (!room || !chatMessage) return;
+  room.chatHistory.push(chatMessage);
+  if (room.chatHistory.length > CHAT_CONFIG.maxHistory) {
+    room.chatHistory.splice(0, room.chatHistory.length - CHAT_CONFIG.maxHistory);
+  }
+  const serialized = JSON.stringify({ type: 'chat_message', message: chatMessage });
+  for (const p of room.players.values()) {
+    if (p.ws && p.ws.readyState === WebSocket.OPEN) {
+      p.ws.send(serialized);
+    }
+  }
 }
 
 function grantChaosDust(room, amount, reason = '') {
@@ -1508,9 +1530,17 @@ wss.on('connection', (ws) => {
           type: 'joined',
           playerId: player.id,
           roomCode: room.code,
-          grid: { cols: GRID_COLS, rows: GRID_ROWS }
+          grid: { cols: GRID_COLS, rows: GRID_ROWS },
+          chatHistory: room.chatHistory
         })
       );
+
+      broadcastChatMessage(room, {
+        id: genId(),
+        system: true,
+        text: `${player.name} 加入了房間`,
+        ts: Date.now()
+      });
       return;
     }
 
@@ -1563,6 +1593,33 @@ wss.on('connection', (ws) => {
       if (currentRoom.status !== 'playing') return;
       currentRoom.paused = !currentRoom.paused;
       currentRoom.pausedBy = currentRoom.paused ? currentPlayer.name : '';
+      return;
+    }
+
+    if (msg.type === 'chat_send') {
+      const rate = currentRoom.chatLimiter.allow(currentPlayer.id, Date.now());
+      if (!rate.ok) {
+        sendError('發言太快囉，請稍等一下再送出！');
+        return;
+      }
+      const checked = validateChatPayload(msg, CHAT_STICKER_MAP);
+      if (!checked.ok) {
+        if (checked.reason === 'invalid_sticker') sendError('無效的貼圖代碼');
+        return;
+      }
+      const cls = CLASSES[currentPlayer.classId] || CLASSES[CLASS_IDS[0]];
+      broadcastChatMessage(currentRoom, {
+        id: genId(),
+        system: false,
+        playerId: currentPlayer.id,
+        senderName: currentPlayer.name,
+        classId: currentPlayer.classId,
+        classIcon: cls ? cls.icon : '💬',
+        classColor: cls ? cls.color : '#cbd5e1',
+        text: checked.text,
+        stickerId: checked.stickerId,
+        ts: Date.now()
+      });
       return;
     }
 
@@ -1776,8 +1833,19 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     if (currentRoom && currentPlayer) {
+      const leftName = currentPlayer.name;
       currentRoom.players.delete(currentPlayer.id);
-      if (currentRoom.players.size === 0) rooms.delete(currentRoom.code);
+      currentRoom.chatLimiter.reset(currentPlayer.id);
+      if (currentRoom.players.size === 0) {
+        rooms.delete(currentRoom.code);
+      } else {
+        broadcastChatMessage(currentRoom, {
+          id: genId(),
+          system: true,
+          text: `${leftName} 離開了房間`,
+          ts: Date.now()
+        });
+      }
     }
   });
 });

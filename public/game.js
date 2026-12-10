@@ -12,6 +12,12 @@
   const { AudioMixLimiter } = window.AudioLimiter;
   const { mapClientToGrid, createTouchDragController } = window.TouchGesture;
   const {
+    CHAT_STICKER_TABS,
+    CHAT_STICKERS,
+    CHAT_STICKER_MAP,
+    QUICK_EMOTES
+  } = window.ChatStickers;
+  const {
     GENERATED_ASSETS,
     buildItemSvgDataUrl,
     getClassFallbackSvg,
@@ -248,6 +254,8 @@
       } else if (kind === 'roulette_spin') {
         makeTone('triangle', 320, 760, 0.24, gVal);
         makeTone('sine', 480, 960, 0.26, gVal * 0.7, 0.14);
+      } else if (kind === 'chat_ping') {
+        makeTone('sine', 680, 920, 0.08, Math.min(0.08, gVal * 0.75));
       } else if (kind === 'roulette_blessed') {
         makeTone('triangle', 523, 784, 0.22, gVal);
         makeTone('sine', 659, 1046, 0.32, gVal * 0.85, 0.08);
@@ -646,6 +654,11 @@
         canvas.width = GRID_COLS * CELL_SIZE;
         canvas.height = GRID_ROWS * CELL_SIZE;
         loginOverlay.classList.add('hidden');
+        initRoomChatSession(msg.roomCode, msg.chatHistory || []);
+        return;
+      }
+      if (msg.type === 'chat_message') {
+        if (msg.message) appendChatMessage(msg.message, { isHistory: false });
         return;
       }
       if (msg.type === 'state') {
@@ -2073,7 +2086,304 @@
 
   selectGuide('miku');
 
+  // === 房間即時聊天室與初音／夢子／蕾米表情貼圖系統 ===
+  const chatDockEl = document.getElementById('chat-dock');
+  const chatPanelEl = document.getElementById('chat-panel');
+  const chatRoomTagEl = document.getElementById('chat-room-tag');
+  const chatMessagesEl = document.getElementById('chat-messages');
+  const chatStickerTrayEl = document.getElementById('chat-sticker-tray');
+  const chatStickerTabsEl = document.getElementById('chat-sticker-tabs');
+  const chatStickerGridEl = document.getElementById('chat-sticker-grid');
+  const chatInputEl = document.getElementById('chat-input');
+  const btnChatSend = document.getElementById('btn-chat-send');
+  const btnToggleChat = document.getElementById('btn-toggle-chat');
+  const btnCloseChat = document.getElementById('btn-close-chat');
+  const btnToggleStickers = document.getElementById('btn-toggle-stickers');
+  const chatUnreadBadgeEl = document.getElementById('chat-unread-badge');
+  const chatLiveToastEl = document.getElementById('chat-live-toast');
+
+  const chatState = {
+    open: false,
+    stickerTrayOpen: false,
+    activeTab: 'miku',
+    unread: 0
+  };
+  const seenChatIds = new Set();
+
+  function formatChatTime(ts) {
+    try {
+      const d = new Date(ts || Date.now());
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return `${hh}:${mm}`;
+    } catch {
+      return '';
+    }
+  }
+
+  function updateChatUnreadUI() {
+    if (!chatUnreadBadgeEl || !btnToggleChat) return;
+    if (chatState.unread > 0) {
+      chatUnreadBadgeEl.textContent = chatState.unread > 99 ? '99+' : String(chatState.unread);
+      chatUnreadBadgeEl.classList.remove('hidden');
+      btnToggleChat.classList.add('has-unread');
+    } else {
+      chatUnreadBadgeEl.textContent = '0';
+      chatUnreadBadgeEl.classList.add('hidden');
+      btnToggleChat.classList.remove('has-unread');
+    }
+  }
+
+  function setChatOpen(nextOpen) {
+    chatState.open = Boolean(nextOpen);
+    if (chatPanelEl) chatPanelEl.classList.toggle('hidden', !chatState.open);
+    if (btnToggleChat) btnToggleChat.setAttribute('aria-expanded', chatState.open ? 'true' : 'false');
+    if (chatState.open) {
+      chatState.unread = 0;
+      updateChatUnreadUI();
+      if (chatLiveToastEl) chatLiveToastEl.innerHTML = '';
+      if (chatMessagesEl) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    } else {
+      setStickerTrayOpen(false);
+    }
+  }
+
+  function setStickerTrayOpen(nextOpen) {
+    chatState.stickerTrayOpen = Boolean(nextOpen);
+    if (chatStickerTrayEl) chatStickerTrayEl.classList.toggle('hidden', !chatState.stickerTrayOpen);
+    if (btnToggleStickers) btnToggleStickers.classList.toggle('active', chatState.stickerTrayOpen);
+    if (chatState.stickerTrayOpen && chatMessagesEl) {
+      requestAnimationFrame(() => {
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      });
+    }
+  }
+
+  function renderChatStickerTabs() {
+    if (!chatStickerTabsEl) return;
+    chatStickerTabsEl.innerHTML = '';
+    for (const tab of CHAT_STICKER_TABS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chat-sticker-tab ${chatState.activeTab === tab.id ? 'active' : ''}`;
+      btn.dataset.stickerTab = tab.id;
+      btn.style.setProperty('--tab-accent', tab.accent);
+      btn.textContent = `${tab.icon} ${tab.label}`;
+      btn.addEventListener('click', () => {
+        chatState.activeTab = tab.id;
+        for (const el of chatStickerTabsEl.querySelectorAll('.chat-sticker-tab')) {
+          el.classList.toggle('active', el.dataset.stickerTab === tab.id);
+        }
+        renderChatStickerGrid();
+      });
+      chatStickerTabsEl.appendChild(btn);
+    }
+  }
+
+  function renderChatStickerGrid() {
+    if (!chatStickerGridEl) return;
+    chatStickerGridEl.innerHTML = '';
+    if (chatState.activeTab === 'quick') {
+      chatStickerGridEl.classList.add('is-quick');
+      for (const q of QUICK_EMOTES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quick-emote-btn';
+        btn.textContent = q.text;
+        btn.addEventListener('click', () => {
+          sendMsg({ type: 'chat_send', text: q.text });
+          setStickerTrayOpen(false);
+        });
+        chatStickerGridEl.appendChild(btn);
+      }
+      return;
+    }
+
+    chatStickerGridEl.classList.remove('is-quick');
+    const list = CHAT_STICKERS.filter((st) => st.charId === chatState.activeTab);
+    for (const st of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sticker-pick-btn';
+      btn.dataset.stickerId = st.id;
+      btn.title = `發送貼圖：${st.name}`;
+      btn.style.setProperty('--sticker-accent', st.accent);
+      btn.innerHTML = `
+        <img src="${st.src}" alt="${escapeHtml(st.name)}" decoding="async" referrerpolicy="no-referrer" />
+        <span class="sticker-pick-caption">${escapeHtml(st.caption)}</span>
+      `;
+      attachSafeImgFallback(btn.querySelector('img'), getGuideFallbackSvg(st.charId));
+      btn.addEventListener('click', () => {
+        ensureAudioCtx();
+        sendMsg({ type: 'chat_send', stickerId: st.id });
+        setStickerTrayOpen(false);
+      });
+      chatStickerGridEl.appendChild(btn);
+    }
+  }
+
+  function spawnChatLiveToast(chatMsg) {
+    if (!chatLiveToastEl || chatState.open || chatMsg.system) return;
+    const sticker = chatMsg.stickerId ? CHAT_STICKER_MAP[chatMsg.stickerId] : null;
+    const item = document.createElement('div');
+    item.className = 'chat-toast-item';
+    if (sticker) item.style.setProperty('--sticker-accent', sticker.accent);
+
+    if (sticker) {
+      item.innerHTML = `
+        <img class="chat-toast-sticker" src="${sticker.src}" alt="${escapeHtml(sticker.name)}" referrerpolicy="no-referrer" />
+        <div class="chat-toast-body">
+          <div class="chat-toast-sender">${escapeHtml(chatMsg.classIcon || '💬')} ${escapeHtml(chatMsg.senderName || '隊友')}</div>
+          <div class="chat-toast-text">${escapeHtml(chatMsg.text || sticker.caption)}</div>
+        </div>
+      `;
+      attachSafeImgFallback(item.querySelector('img'), getGuideFallbackSvg(sticker.charId));
+    } else {
+      item.innerHTML = `
+        <div class="chat-toast-body">
+          <div class="chat-toast-sender">${escapeHtml(chatMsg.classIcon || '💬')} ${escapeHtml(chatMsg.senderName || '隊友')}</div>
+          <div class="chat-toast-text">${escapeHtml(chatMsg.text || '')}</div>
+        </div>
+      `;
+    }
+
+    item.addEventListener('click', () => setChatOpen(true));
+    chatLiveToastEl.appendChild(item);
+
+    // 最多同時顯示 3 則浮動彈幕提醒，避免畫面擁擠
+    while (chatLiveToastEl.children.length > 3) {
+      chatLiveToastEl.removeChild(chatLiveToastEl.firstChild);
+    }
+
+    setTimeout(() => {
+      item.classList.add('fade-out');
+      setTimeout(() => item.remove(), 300);
+    }, 4200);
+  }
+
+  function appendChatMessage(chatMsg, options = {}) {
+    if (!chatMessagesEl || !chatMsg || !chatMsg.id) return;
+    if (seenChatIds.has(chatMsg.id)) return;
+    seenChatIds.add(chatMsg.id);
+
+    const emptyHint = chatMessagesEl.querySelector('.chat-empty-hint');
+    if (emptyHint) emptyHint.remove();
+
+    if (chatMsg.system) {
+      const sysEl = document.createElement('div');
+      sysEl.className = 'chat-msg-sys';
+      sysEl.textContent = `${chatMsg.text} · ${formatChatTime(chatMsg.ts)}`;
+      chatMessagesEl.appendChild(sysEl);
+    } else {
+      const isMe = chatMsg.playerId === myPlayerId;
+      const row = document.createElement('div');
+      row.className = `chat-msg-row ${isMe ? 'is-me' : ''}`;
+      row.dataset.chatId = chatMsg.id;
+
+      const meta = document.createElement('div');
+      meta.className = 'chat-msg-meta';
+      const senderColor = chatMsg.classColor || '#cbd5e1';
+      meta.innerHTML = `
+        <span class="chat-msg-sender" style="color:${senderColor}">${escapeHtml(chatMsg.classIcon || '💬')} ${escapeHtml(chatMsg.senderName || '隊友')}${isMe ? ' (你)' : ''}</span>
+        <span class="chat-msg-time">${formatChatTime(chatMsg.ts)}</span>
+      `;
+      row.appendChild(meta);
+
+      const sticker = chatMsg.stickerId ? CHAT_STICKER_MAP[chatMsg.stickerId] : null;
+      if (sticker) {
+        const card = document.createElement('div');
+        card.className = 'chat-sticker-card';
+        card.style.setProperty('--sticker-accent', sticker.accent);
+        card.innerHTML = `
+          <span class="chat-sticker-badge">${escapeHtml(sticker.badge)}</span>
+          <img class="chat-sticker-img" src="${sticker.src}" alt="${escapeHtml(sticker.name)}" decoding="async" referrerpolicy="no-referrer" />
+          <span class="chat-sticker-caption">${escapeHtml(sticker.caption)}</span>
+        `;
+        attachSafeImgFallback(card.querySelector('img'), getGuideFallbackSvg(sticker.charId));
+        row.appendChild(card);
+      }
+
+      if (chatMsg.text) {
+        const bubble = document.createElement('div');
+        bubble.className = 'chat-bubble';
+        bubble.textContent = chatMsg.text;
+        row.appendChild(bubble);
+      }
+
+      chatMessagesEl.appendChild(row);
+
+      if (!options.isHistory && !chatState.open && !isMe) {
+        chatState.unread += 1;
+        updateChatUnreadUI();
+        spawnChatLiveToast(chatMsg);
+        playSfx('chat_ping');
+      }
+    }
+
+    // 控制 DOM 節點上限維持輕量
+    while (chatMessagesEl.children.length > 80) {
+      chatMessagesEl.removeChild(chatMessagesEl.firstChild);
+    }
+    chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+  }
+
+  function initRoomChatSession(roomCode, history) {
+    seenChatIds.clear();
+    chatState.unread = 0;
+    updateChatUnreadUI();
+    if (chatRoomTagEl) chatRoomTagEl.textContent = roomCode || 'TEST01';
+    if (chatDockEl) chatDockEl.classList.remove('hidden');
+    if (chatLiveToastEl) chatLiveToastEl.innerHTML = '';
+    if (chatMessagesEl) {
+      chatMessagesEl.innerHTML = '<div class="chat-empty-hint">房間即時聊天室已連線！點左下角「😊 貼圖」即可發送初音・夢子・蕾米專屬表情貼圖與戰鬥快捷語。</div>';
+    }
+    for (const item of history || []) {
+      appendChatMessage(item, { isHistory: true });
+    }
+  }
+
+  function sendChatTextInput() {
+    if (!chatInputEl) return;
+    const text = chatInputEl.value.trim();
+    if (!text) return;
+    sendMsg({ type: 'chat_send', text });
+    chatInputEl.value = '';
+  }
+
+  // 預載所有初音／夢子／蕾米貼圖，確保切換分頁零閃爍秒開
+  for (const st of CHAT_STICKERS) {
+    getManagedImage(st.src, getGuideFallbackSvg(st.charId));
+  }
+  renderChatStickerTabs();
+  renderChatStickerGrid();
+
+  if (btnToggleChat) {
+    btnToggleChat.addEventListener('click', () => setChatOpen(!chatState.open));
+  }
+  if (btnCloseChat) {
+    btnCloseChat.addEventListener('click', () => setChatOpen(false));
+  }
+  if (btnToggleStickers) {
+    btnToggleStickers.addEventListener('click', () => {
+      setStickerTrayOpen(!chatState.stickerTrayOpen);
+    });
+  }
+  if (btnChatSend) {
+    btnChatSend.addEventListener('click', sendChatTextInput);
+  }
+  if (chatInputEl) {
+    chatInputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        sendChatTextInput();
+      }
+    });
+  }
+
   window.addEventListener('keydown', (e) => {
+    const activeTag = document.activeElement ? document.activeElement.tagName : '';
+    const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
     if (e.key === 'Escape' && chaosRouletteOverlayEl && !chaosRouletteOverlayEl.classList.contains('hidden')) {
       e.preventDefault();
       closeChaosRoulette();
@@ -2084,6 +2394,18 @@
       closeCompendium();
       return;
     }
+    if (e.key === 'Escape' && chatState.stickerTrayOpen) {
+      e.preventDefault();
+      setStickerTrayOpen(false);
+      return;
+    }
+    if (e.key === 'Escape' && chatState.open) {
+      e.preventDefault();
+      setChatOpen(false);
+      return;
+    }
+    if (isTyping) return;
+
     if (drag && (e.key === 'r' || e.key === 'R')) {
       e.preventDefault();
       drag.rotation = (drag.rotation + 1) % 4;
@@ -2091,8 +2413,7 @@
       e.code === 'Space' &&
       !compendiumState.open &&
       gameState &&
-      gameState.status === 'playing' &&
-      document.activeElement.tagName !== 'INPUT'
+      gameState.status === 'playing'
     ) {
       e.preventDefault();
       sendMsg({ type: 'toggle_pause' });
