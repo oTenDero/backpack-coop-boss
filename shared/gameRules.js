@@ -549,6 +549,145 @@
     return list;
   }
 
+  // 人氣指引夥伴（初音 / 夢子 / 東方蕾米）設定與情境提示
+  const ANIME_TRIO_GUIDES = {
+    miku: {
+      id: 'miku',
+      name: '初音・蒼音歌姬',
+      shortName: '初音',
+      badge: '🎵 音律應援',
+      accent: '#2dd4bf',
+      glow: 'rgba(45, 212, 191, 0.42)',
+      particles: ['♪', '♫', '✦'],
+      searchKeyword: '蒼音',
+      signatureItemKeys: ['sh_c01', 'sh_r01', 'sh_e10'],
+      lobbyTip: '先把 3 把核心武器配好「體力藥水 / 減耗飾品」，棋盤放滿大蔥合奏也超可愛喔♪ 記得按 Space 可隨時暫停調陣！',
+      idleTips: [
+        '提示♪ 按下 Space 可以暫停時間，慢慢把【鄰近星號】對齊主力武器喔！',
+        '小秘密♪ 同時在棋盤擺多把【蒼音大蔥】，會看到好多個我一起同步揮蔥喔～',
+        '節奏攻略♪ 搭配【蒼音蔥律湧泉】補回體力，就能維持高攻速不喘氣！'
+      ],
+      reactions: {
+        boss_charging: { mood: 'alert', tag: '⚠️ 蓄力打斷', text: 'Boss 在蓄力大招啦！快把輸出全開打斷進度條，或按下【緊急鐵壁】護盾！' },
+        low_hp:        { mood: 'alert', tag: '💗 緊急治療', text: '血量低於 30% 啦！快補防具與回生藥水，撐住就能反敗為勝♪' },
+        stamina_panting: { mood: 'alert', tag: '💦 體力喘氣', text: '武器太多在喘氣啦♪ 快按【戰術調息】或擺【減耗飾品／體力藥水】救場！' },
+        boss_low_hp:   { mood: 'hype', tag: '✨ 機率大漲', text: 'Boss 殘血了♪ 商店史詩與傳說機率正在飆升，趁現在補齊終極連攜裝備！' },
+        coop_triggered: { mood: 'hype', tag: '🌟 連攜合奏', text: '太棒啦♪ 剛剛的【團隊連攜】完美共鳴，繼續保持這個節奏！' },
+        paused:        { mood: 'calm', tag: '⏸️ 調陣時間', text: '暫停中♪ 右鍵或按 R 可旋轉 90°，把星號格子都貼滿核心武器吧！' },
+        victory:       { mood: 'hype', tag: '🎉 完美謝幕', text: '大勝利♪ 辛苦大家了，按下「挑戰下一關」迎戰更強的對手吧！' }
+      }
+    },
+    yumeko: {
+      id: 'yumeko',
+      name: '夢子・緋瞳賭姬',
+      shortName: '夢子',
+      badge: '🃏 命運豪賭',
+      accent: '#f43f5e',
+      glow: 'rgba(244, 63, 94, 0.45)',
+      particles: ['♥', '♦', '✦'],
+      searchKeyword: '緋瞳',
+      signatureItemKeys: ['sh_c02', 'sh_r10', 'sh_e01'],
+      lobbyTip: 'Boss 血量越低，商店傳說機率越高喔～前期先存點金幣，等殘血一口氣刷牌翻盤才夠刺激呢♥',
+      idleTips: [
+        '呵呵～把【緋瞳狂賭籌碼】塞在武器正中央，上下左右四格都會同步強化喔♦',
+        '【緋瞳同花順王牌】每貼住 1 件道具就加速 14%，塞滿周圍的攻速簡直令人顫慄♥',
+        '商店刷新只要 2 金幣，但存錢等到 Boss 低血量再梭哈刷傳說可是必勝技巧喔～'
+      ],
+      reactions: {
+        boss_charging: { mood: 'alert', tag: '🔥 高風險時刻', text: '多麼美妙的危機感！快全火力擊碎蓄力條，或者用【緊急鐵壁】接下這一賭局♥' },
+        low_hp:        { mood: 'alert', tag: '🩸 背水一戰', text: '瀕死邊緣才最讓人心跳加速呢～不過可別真的輸掉囉，快補護盾與回血！' },
+        stamina_panting: { mood: 'alert', tag: '😮‍💨 籌碼透支', text: '擺超過 4 把武器讓體力透支了呢～賣掉冗餘武器或補【減耗飾品】吧♦' },
+        boss_low_hp:   { mood: 'hype', tag: '🎰 傳說梭哈', text: 'Boss 血量見底、傳說機率大漲了呢♥ 快按「刷新商店」，來場瘋狂的豪賭吧！' },
+        coop_triggered: { mood: 'hype', tag: '💥 完美翻盤', text: '太精彩了♥ 這種壓倒性的【團隊連攜】爆發，真是讓人欲罷不能呢！' },
+        paused:        { mood: 'calm', tag: '🃏 佈局計算', text: '趁暫停精算星號加成吧♦ 拖回暫存區右鍵可以半價賣出換現金喔～' },
+        victory:       { mood: 'hype', tag: '👑 贏家通吃', text: '這場賭局是我們完勝呢♥ 下一關的籌碼可會更刺激喔！' }
+      }
+    },
+    remilia: {
+      id: 'remilia',
+      name: '蕾米・紅魔大小姐',
+      shortName: '蕾米',
+      badge: '🦇 紅月命運',
+      accent: '#e11d48',
+      glow: 'rgba(225, 29, 72, 0.48)',
+      particles: ['✦', '🌙', '♦'],
+      searchKeyword: '紅魔',
+      signatureItemKeys: ['sh_r08', 'sh_e02', 'sh_l02', 'sh_l08'],
+      lobbyTip: '命運早已掌握在吾等手中。先疊高【破甲】再投擲【紅魔神槍・岡格尼爾】，任何強敵都將貫穿！',
+      idleTips: [
+        '哼哼，先幫 Boss 疊滿【破甲】，【紅魔真槍・緋紅岡格尼爾】的貫穿傷害就會倍增！',
+        '【紅魔館紅月紅茶】賦予【回生】，若隊友同時施加【腐化】，就能喚醒毀滅性的【血蝕反應】！',
+        '集齊多樣正面增益再啟動【紅魔命運懷錶・紅月】，見證命運紅線的光束審判吧！'
+      ],
+      reactions: {
+        boss_charging: { mood: 'alert', tag: '🌙 紅月警戒', text: '區區這點威壓也敢放肆？立刻集中火力打斷蓄力，或開啟【緊急鐵壁】！' },
+        low_hp:        { mood: 'alert', tag: '🩸 猩紅危機', text: '別露出難看的姿態！快喝下【紅魔館紅月紅茶】與護盾防具穩住陣腳！' },
+        stamina_panting: { mood: 'alert', tag: '⚡ 魔力枯竭', text: '貪心裝備過多武器會讓體力喘氣。立即按下【戰術調息】重整態勢！' },
+        boss_low_hp:   { mood: 'hype', tag: '🔱 命運終局', text: '終局已定！商店傳說神兵機率正高，快去尋找【紅魔真槍・緋紅岡格尼爾】收尾！' },
+        coop_triggered: { mood: 'hype', tag: '🦇 紅月共鳴', text: '漂亮！這就是操縱命運之線的【團隊連攜】之力，繼續壓制對手！' },
+        paused:        { mood: 'calm', tag: '⏳ 命運暫止', text: '時間暫停了……好好調整 14×10 棋盤陣型，讓每道星號都發揮極致！' },
+        victory:       { mood: 'hype', tag: '🍷 紅魔凱旋', text: '理所當然的勝利呢。休息片刻，準備迎接下一輪挑戰吧！' }
+      }
+    }
+  };
+
+  /**
+   * 依據當下戰況／畫面狀態，為選定的看板指引角色回傳最貼切的即時提示與情緒標籤
+   */
+  function pickCompanionTip(guideId, context = {}) {
+    const guide = ANIME_TRIO_GUIDES[guideId] || ANIME_TRIO_GUIDES.miku;
+    const {
+      screen = 'battle',
+      bossCharging = false,
+      teamHpPct = 100,
+      pantingCount = 0,
+      bossHpPct = 100,
+      recentCoop = false,
+      paused = false,
+      victory = false,
+      tipIndex = 0
+    } = context || {};
+
+    if (screen === 'lobby' || screen === 'login') {
+      return {
+        guideId: guide.id,
+        mood: 'happy',
+        tag: guide.badge,
+        text: guide.lobbyTip
+      };
+    }
+
+    if (victory) {
+      return { guideId: guide.id, ...guide.reactions.victory };
+    }
+    if (paused) {
+      return { guideId: guide.id, ...guide.reactions.paused };
+    }
+    if (teamHpPct < 32) {
+      return { guideId: guide.id, ...guide.reactions.low_hp };
+    }
+    if (bossCharging) {
+      return { guideId: guide.id, ...guide.reactions.boss_charging };
+    }
+    if (pantingCount > 0) {
+      return { guideId: guide.id, ...guide.reactions.stamina_panting };
+    }
+    if (recentCoop) {
+      return { guideId: guide.id, ...guide.reactions.coop_triggered };
+    }
+    if (bossHpPct <= 45) {
+      return { guideId: guide.id, ...guide.reactions.boss_low_hp };
+    }
+
+    const idx = Math.abs(Math.floor(Number(tipIndex) || 0)) % guide.idleTips.length;
+    return {
+      guideId: guide.id,
+      mood: 'happy',
+      tag: guide.badge,
+      text: guide.idleTips[idx]
+    };
+  }
+
   return {
     RARITY_ORDER,
     RARITY_DEFS,
@@ -557,6 +696,7 @@
     SHOP_SOURCE_WEIGHTS,
     STAMINA_CONFIG,
     KEYWORD_STYLES,
+    ANIME_TRIO_GUIDES,
     classifyItemRarity,
     getShopRarityOdds,
     pickRarityByOdds,
@@ -569,6 +709,7 @@
     computeShieldDetonationDamage,
     computeLowHpVignetteParams,
     summarizeItemPool,
-    filterCompendiumItems
+    filterCompendiumItems,
+    pickCompanionTip
   };
 });

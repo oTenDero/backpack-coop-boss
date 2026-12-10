@@ -787,8 +787,7 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
 .compendium-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(6, 10, 18, 0.78);
-  backdrop-filter: blur(4px);
+  background: rgba(6, 10, 18, 0.84);
 }
 .compendium-panel {
   position: relative;
@@ -1030,12 +1029,463 @@ kbd { background: #2e394f; border: 1px solid #4d5d7c; border-radius: 4px; paddin
   line-height: 1.38;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .screen-dmg-pop { animation-duration: 0.4s; }
+/* ==================== 人氣角色（初音 / 夢子 / 蕾米）指引與小動畫 ==================== */
+.hero-ambient-particles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+.hero-p {
+  position: absolute;
+  font-weight: 900;
+  opacity: 0;
+  text-shadow: 0 0 10px currentColor;
+  animation: heroFloatSparkle 5.2s ease-in-out infinite;
+}
+.hp-1 { left: 11%; bottom: 14%; color: #5eead4; font-size: 16px; animation-delay: 0s; }
+.hp-2 { left: 26%; bottom: 26%; color: #fde047; font-size: 13px; animation-delay: 1.1s; }
+.hp-3 { left: 41%; bottom: 12%; color: #fb7185; font-size: 15px; animation-delay: 2.0s; }
+.hp-4 { left: 64%; bottom: 20%; color: #99f6e4; font-size: 15px; animation-delay: 0.7s; }
+.hp-5 { left: 79%; bottom: 16%; color: #f0abfc; font-size: 14px; animation-delay: 2.9s; }
+.hp-6 { left: 89%; bottom: 24%; color: #f43f5e; font-size: 14px; animation-delay: 1.7s; }
+@keyframes heroFloatSparkle {
+  0%   { transform: translateY(10px) scale(0.7) rotate(-8deg); opacity: 0; }
+  25%  { opacity: 0.85; }
+  75%  { opacity: 0.7; }
+  100% { transform: translateY(-48px) scale(1.12) rotate(12deg); opacity: 0; }
 }
 
+/* 登入頁三大角色快速預覽列 */
+.login-trio-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+.trio-mini-card {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 10px;
+  border: 1px solid #2e3b55;
+  background: rgba(15, 23, 42, 0.84);
+  color: #e2e8f0;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.trio-mini-card:hover {
+  transform: translateY(-2px);
+  border-color: #facc15;
+  box-shadow: 0 4px 14px rgba(250, 204, 21, 0.18);
+}
+.trio-mini-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid #475569;
+  flex-shrink: 0;
+  animation: mascotFloat 3.4s ease-in-out infinite;
+}
+.trio-mini-card[data-guide-jump="miku"] .trio-mini-avatar { border-color: #2dd4bf; animation-delay: 0s; }
+.trio-mini-card[data-guide-jump="yumeko"] .trio-mini-avatar { border-color: #f43f5e; animation-delay: 0.5s; }
+.trio-mini-card[data-guide-jump="remilia"] .trio-mini-avatar { border-color: #e11d48; animation-delay: 1.0s; }
+.trio-mini-info { display: flex; flex-direction: column; min-width: 0; }
+.trio-mini-info strong { font-size: 12px; color: #f8fafc; line-height: 1.15; }
+.trio-mini-info small { font-size: 10.5px; color: #94a3b8; white-space: nowrap; }
+
+/* 大廳動態指引橫幅 */
+.lobby-guide-banner {
+  --guide-accent: #2dd4bf;
+  --guide-glow: rgba(45, 212, 191, 0.36);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(25, 34, 56, 0.92));
+  border: 1.5px solid var(--guide-accent);
+  box-shadow: 0 0 22px var(--guide-glow), inset 0 0 20px rgba(255, 255, 255, 0.03);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.lobby-guide-banner[data-guide="miku"]    { --guide-accent: #2dd4bf; --guide-glow: rgba(45, 212, 191, 0.26); }
+.lobby-guide-banner[data-guide="yumeko"]  { --guide-accent: #f43f5e; --guide-glow: rgba(244, 63, 94, 0.28); }
+.lobby-guide-banner[data-guide="remilia"] { --guide-accent: #e11d48; --guide-glow: rgba(225, 29, 72, 0.30); }
+
+.guide-portrait-stage {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.guide-aura-ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px dashed var(--guide-accent);
+  opacity: 0.72;
+  animation: mascotAuraSpin 12s linear infinite;
+}
+.guide-avatar-img {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--guide-accent);
+  box-shadow: 0 0 14px var(--guide-glow);
+  animation: mascotFloat 3.1s ease-in-out infinite;
+  position: relative;
+  z-index: 2;
+}
+.guide-float-particles {
+  position: absolute;
+  inset: -6px;
+  pointer-events: none;
+  z-index: 3;
+}
+.guide-float-particles span {
+  position: absolute;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--guide-accent);
+  text-shadow: 0 0 6px var(--guide-accent);
+  animation: mascotParticleDrift 2.8s ease-out infinite;
+}
+.guide-float-particles span:nth-child(1) { left: 2px; bottom: 8px; animation-delay: 0s; }
+.guide-float-particles span:nth-child(2) { right: 2px; bottom: 14px; animation-delay: 0.95s; }
+.guide-float-particles span:nth-child(3) { left: 45%; top: 0px; animation-delay: 1.85s; }
+
+.lobby-guide-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.lobby-guide-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.guide-name { font-size: 13.5px; color: #f8fafc; }
+.guide-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid var(--guide-accent);
+  color: var(--guide-accent);
+}
+.lobby-guide-tip {
+  margin: 0;
+  font-size: 12.5px;
+  color: #e2e8f0;
+  line-height: 1.45;
+}
+.lobby-guide-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.guide-item-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid #33415c;
+  background: rgba(15, 23, 42, 0.85);
+  color: #f1f5f9;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.guide-item-chip:hover { transform: translateY(-1px); border-color: var(--guide-accent); color: #ffffff; }
+.guide-item-chip.rarity-rare { border-color: #0284c7; color: #7dd3fc; }
+.guide-item-chip.rarity-epic { border-color: #9333ea; color: #d8b4fe; }
+.guide-item-chip.rarity-legendary { border-color: #eab308; color: #fde047; }
+
+.guide-switcher-col {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.guide-switch-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: 10px;
+  border: 1.5px solid #2e3b55;
+  background: #101624;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.guide-switch-btn img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.guide-switch-btn:hover { transform: translateY(-2px); color: #ffffff; }
+.guide-switch-btn.active {
+  border-color: var(--guide-accent);
+  color: #ffffff;
+  background: rgba(30, 41, 59, 0.95);
+  box-shadow: 0 0 12px var(--guide-glow);
+}
+
+/* 戰鬥中右側看板夥伴停駐卡（停駐於 .board-section 右側留白區，零遮擋棋盤） */
+.board-section { position: relative; }
+.battle-guide-dock {
+  --guide-accent: #2dd4bf;
+  --guide-glow: rgba(45, 212, 191, 0.32);
+  position: absolute;
+  right: 14px;
+  top: calc(50% + 10px);
+  transform: translateY(-50%);
+  width: 240px;
+  background: linear-gradient(180deg, rgba(16, 22, 36, 0.95), rgba(11, 16, 27, 0.96));
+  border: 1.5px solid var(--guide-accent);
+  border-radius: 14px;
+  padding: 9px 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 18px var(--guide-glow);
+  z-index: 12;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, width 0.18s ease;
+}
+.battle-guide-dock[data-guide="miku"]    { --guide-accent: #2dd4bf; --guide-glow: rgba(45, 212, 191, 0.28); }
+.battle-guide-dock[data-guide="yumeko"]  { --guide-accent: #f43f5e; --guide-glow: rgba(244, 63, 94, 0.32); }
+.battle-guide-dock[data-guide="remilia"] { --guide-accent: #e11d48; --guide-glow: rgba(225, 29, 72, 0.35); }
+.battle-guide-dock.collapsed {
+  width: auto;
+  top: 12px;
+  transform: none;
+  padding: 6px 8px;
+}
+.battle-guide-dock.collapsed .battle-guide-content { display: none; }
+.battle-guide-dock[data-mood="alert"] {
+  animation: mascotAlertPulse 1.1s ease-in-out infinite;
+}
+.battle-guide-dock.pop-react .battle-guide-avatar {
+  animation: mascotBouncePop 0.45s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+
+.battle-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.battle-guide-switchers { display: flex; gap: 4px; }
+.bg-mini-btn {
+  border: 1px solid #2e3b55;
+  background: #141c2e;
+  color: #94a3b8;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.bg-mini-btn:hover { color: #ffffff; border-color: #64748b; }
+.bg-mini-btn.active {
+  background: var(--guide-accent);
+  color: #0b1120;
+  border-color: var(--guide-accent);
+  font-weight: 800;
+}
+.bg-collapse-btn {
+  border: 1px solid #33415c;
+  background: #141c2e;
+  color: #cbd5e1;
+  border-radius: 6px;
+  width: 24px;
+  height: 22px;
+  line-height: 1;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.bg-collapse-btn:hover { color: #ffffff; border-color: #94a3b8; }
+
+.battle-guide-content {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.battle-guide-stage {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.battle-aura { inset: -4px; }
+.battle-guide-avatar {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2.5px solid var(--guide-accent);
+  box-shadow: 0 0 18px var(--guide-glow);
+  animation: mascotFloat 3.0s ease-in-out infinite;
+  position: relative;
+  z-index: 2;
+}
+.battle-guide-bubble {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid #2b3854;
+  border-radius: 10px;
+  padding: 8px 9px;
+}
+.battle-guide-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.battle-guide-meta strong { font-size: 12px; color: #f8fafc; }
+.battle-guide-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: var(--guide-accent);
+  border: 1px solid var(--guide-accent);
+  white-space: nowrap;
+}
+.battle-guide-text {
+  margin: 0;
+  font-size: 11.5px;
+  color: #e2e8f0;
+  line-height: 1.46;
+  min-height: 48px;
+}
+.battle-guide-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.bg-act-btn {
+  border: 1px solid #33415c;
+  background: #172033;
+  color: #cbd5e1;
+  border-radius: 7px;
+  padding: 5px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.bg-act-btn:hover { background: #23304c; color: #ffffff; border-color: #64748b; }
+.bg-act-btn.accent { border-color: var(--guide-accent); color: var(--guide-accent); }
+.bg-act-btn.accent:hover { background: var(--guide-accent); color: #0b1120; }
+
+/* 圖鑑內角色主題快速篩選列 */
+.compendium-trio-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 20px;
+  background: #111624;
+  border-bottom: 1px solid #1e293b;
+}
+.trio-row-label { font-size: 11.5px; font-weight: 700; color: #94a3b8; }
+.trio-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid #33415c;
+  background: #171f31;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.trio-filter-chip img {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.trio-filter-chip:hover { transform: translateY(-1px); border-color: #facc15; color: #ffffff; }
+.trio-filter-chip.active {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: #facc15;
+  color: #fde047;
+}
+
+@keyframes mascotFloat {
+  0%, 100% { transform: translateY(0px); }
+  50%      { transform: translateY(-4px); }
+}
+@keyframes mascotAuraSpin {
+  0%   { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes mascotParticleDrift {
+  0%   { transform: translateY(6px) scale(0.75); opacity: 0; }
+  30%  { opacity: 0.95; }
+  100% { transform: translateY(-20px) scale(1.15); opacity: 0; }
+}
+@keyframes mascotBouncePop {
+  0%   { transform: scale(0.92) translateY(3px); }
+  50%  { transform: scale(1.1) translateY(-6px); }
+  100% { transform: scale(1) translateY(0px); }
+}
+@keyframes mascotAlertPulse {
+  0%, 100% { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 14px rgba(244, 63, 94, 0.35); }
+  50%      { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 28px rgba(244, 63, 94, 0.78); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-dmg-pop { animation-duration: 0.4s; }
+  .hero-p, .guide-avatar-img, .battle-guide-avatar, .guide-aura-ring, .guide-float-particles span, .trio-mini-avatar {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 1220px) {
+  .battle-guide-dock {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: 560px;
+    margin: 10px auto 0;
+  }
+  .battle-guide-content { flex-direction: row; align-items: center; }
+  .battle-guide-actions { width: auto; grid-template-columns: 1fr; }
+}
 @media (max-width: 1100px) {
   .compendium-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lobby-guide-banner { flex-wrap: wrap; }
 }
 @media (max-width: 960px) {
   .stage-select-grid, .class-select-grid { grid-template-columns: repeat(2, 1fr); }

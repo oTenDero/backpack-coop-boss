@@ -230,4 +230,25 @@ test('Compendium summarizeItemPool and filterCompendiumItems accurately count an
   assert.ok(leekMatches.some((it) => it.key === 'sh_c01' && it.name === '蒼音大蔥'));
 });
 
+test('Anime Trio Guides (Miku, Yumeko, Remilia) map to valid signature items and context-aware tips', () => {
+  const { ANIME_TRIO_GUIDES, pickCompanionTip, filterCompendiumItems } = require('./gameRules');
+
+  for (const id of ['miku', 'yumeko', 'remilia']) {
+    const g = ANIME_TRIO_GUIDES[id];
+    assert.ok(g, `guide ${id} must exist`);
+    assert.ok(g.signatureItemKeys.length >= 3, `${id} should have >= 3 signature items`);
+    for (const key of g.signatureItemKeys) {
+      assert.ok(ITEM_DEFS[key], `${id} signature item ${key} must exist in 315 pool`);
+    }
+    const matches = filterCompendiumItems(ITEM_DEFS, { query: g.searchKeyword });
+    assert.ok(matches.length >= 3, `${id} keyword "${g.searchKeyword}" should match >= 3 items`);
+  }
+
+  assert.equal(pickCompanionTip('remilia', { screen: 'battle', teamHpPct: 22 }).mood, 'alert');
+  assert.equal(pickCompanionTip('yumeko', { screen: 'battle', bossHpPct: 30 }).mood, 'hype');
+  assert.equal(pickCompanionTip('miku', { screen: 'battle', pantingCount: 2 }).mood, 'alert');
+  assert.equal(pickCompanionTip('remilia', { screen: 'lobby' }).mood, 'happy');
+});
+
+
 

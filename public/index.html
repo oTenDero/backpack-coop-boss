@@ -12,6 +12,14 @@
     <div class="lobby-card login-anime-card">
       <div class="login-hero-wrap">
         <img id="login-hero-banner" class="login-hero-banner" src="/src/assets/images/anime_login_banner_1796867196751.jpg" alt="系統預覽圖" referrerpolicy="no-referrer" />
+        <div class="hero-ambient-particles" aria-hidden="true">
+          <span class="hero-p hp-1">♪</span>
+          <span class="hero-p hp-2">✦</span>
+          <span class="hero-p hp-3">♦</span>
+          <span class="hero-p hp-4">♫</span>
+          <span class="hero-p hp-5">✦</span>
+          <span class="hero-p hp-6">♥</span>
+        </div>
         <div class="login-hero-scrim"></div>
       </div>
       <div class="login-form-body">
@@ -27,6 +35,20 @@
         </div>
         <button id="btn-join" class="btn-primary">進入測試頁</button>
         <button id="btn-open-compendium-login" type="button" class="btn-secondary btn-compendium-wide">📖 瀏覽項目圖鑑 (315)</button>
+        <div class="login-trio-strip" aria-label="角色主題裝備與指引預覽">
+          <button type="button" class="trio-mini-card" data-guide-jump="miku" title="點擊查看初音主題裝備">
+            <img class="trio-mini-avatar" data-guide-img="miku" src="/src/assets/images/anime_guide_miku_1796868268318.jpg" alt="初音" referrerpolicy="no-referrer" />
+            <span class="trio-mini-info"><strong>初音</strong><small>大蔥音律</small></span>
+          </button>
+          <button type="button" class="trio-mini-card" data-guide-jump="yumeko" title="點擊查看夢子主題裝備">
+            <img class="trio-mini-avatar" data-guide-img="yumeko" src="/src/assets/images/anime_guide_yumeko_1796868268585.jpg" alt="夢子" referrerpolicy="no-referrer" />
+            <span class="trio-mini-info"><strong>夢子</strong><small>緋瞳王牌</small></span>
+          </button>
+          <button type="button" class="trio-mini-card" data-guide-jump="remilia" title="點擊查看蕾米主題裝備">
+            <img class="trio-mini-avatar" data-guide-img="remilia" src="/src/assets/images/anime_guide_remilia_1796868269023.jpg" alt="蕾米" referrerpolicy="no-referrer" />
+            <span class="trio-mini-info"><strong>蕾米</strong><small>紅魔神槍</small></span>
+          </button>
+        </div>
         <p id="lobby-error" class="error-text"></p>
       </div>
     </div>
@@ -43,6 +65,37 @@
         <div class="lobby-header-actions">
           <button id="btn-open-compendium-lobby" type="button" class="btn-compendium">📖 圖鑑 (315)</button>
           <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">開始測試</button>
+        </div>
+      </div>
+
+      <!-- 動態二次元指引與主題裝備捷徑列（初音 / 夢子 / 蕾米） -->
+      <div id="lobby-guide-banner" class="lobby-guide-banner" data-guide="miku">
+        <div class="guide-portrait-stage">
+          <div class="guide-aura-ring"></div>
+          <img id="lobby-guide-avatar" class="guide-avatar-img" src="/src/assets/images/anime_guide_miku_1796868268318.jpg" alt="指引夥伴" referrerpolicy="no-referrer" />
+          <div id="lobby-guide-particles" class="guide-float-particles" aria-hidden="true"></div>
+        </div>
+        <div class="lobby-guide-body">
+          <div class="lobby-guide-top">
+            <strong id="lobby-guide-name" class="guide-name">初音・蒼音歌姬</strong>
+            <span id="lobby-guide-badge" class="guide-badge">🎵 音律應援</span>
+          </div>
+          <p id="lobby-guide-tip" class="lobby-guide-tip"></p>
+          <div id="lobby-guide-items" class="lobby-guide-items"></div>
+        </div>
+        <div class="guide-switcher-col" role="group" aria-label="切換指引角色">
+          <button type="button" class="guide-switch-btn active" data-guide-select="miku" title="切換至初音指引">
+            <img data-guide-img="miku" src="/src/assets/images/anime_guide_miku_1796868268318.jpg" alt="初音" referrerpolicy="no-referrer" />
+            <span>初音</span>
+          </button>
+          <button type="button" class="guide-switch-btn" data-guide-select="yumeko" title="切換至夢子指引">
+            <img data-guide-img="yumeko" src="/src/assets/images/anime_guide_yumeko_1796868268585.jpg" alt="夢子" referrerpolicy="no-referrer" />
+            <span>夢子</span>
+          </button>
+          <button type="button" class="guide-switch-btn" data-guide-select="remilia" title="切換至蕾米指引">
+            <img data-guide-img="remilia" src="/src/assets/images/anime_guide_remilia_1796868269023.jpg" alt="蕾米" referrerpolicy="no-referrer" />
+            <span>蕾米</span>
+          </button>
         </div>
       </div>
 
@@ -171,6 +224,36 @@
           <canvas id="board-canvas"></canvas>
           <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（Space 繼續）</div>
         </div>
+
+        <!-- 戰鬥中動態指引看板娘（停駐於棋盤右側留白區，絕不遮擋棋盤） -->
+        <aside id="battle-guide-dock" class="battle-guide-dock" data-guide="miku" data-mood="happy" aria-label="即時戰術指引夥伴">
+          <div class="battle-guide-head">
+            <div class="battle-guide-switchers" role="group" aria-label="切換戰鬥看板夥伴">
+              <button type="button" class="bg-mini-btn active" data-guide-select="miku" title="切換初音">初音</button>
+              <button type="button" class="bg-mini-btn" data-guide-select="yumeko" title="切換夢子">夢子</button>
+              <button type="button" class="bg-mini-btn" data-guide-select="remilia" title="切換蕾米">蕾米</button>
+            </div>
+            <button id="btn-toggle-battle-guide" type="button" class="bg-collapse-btn" title="收合／展開指引">−</button>
+          </div>
+          <div class="battle-guide-content">
+            <div class="battle-guide-stage" id="battle-guide-stage" title="點擊切換下一則提示">
+              <div class="guide-aura-ring battle-aura"></div>
+              <img id="battle-guide-avatar" class="battle-guide-avatar" src="/src/assets/images/anime_guide_miku_1796868268318.jpg" alt="戰術夥伴" referrerpolicy="no-referrer" />
+              <div id="battle-guide-particles" class="guide-float-particles" aria-hidden="true"></div>
+            </div>
+            <div class="battle-guide-bubble">
+              <div class="battle-guide-meta">
+                <strong id="battle-guide-name">初音・蒼音歌姬</strong>
+                <span id="battle-guide-tag" class="battle-guide-tag">🎵 音律應援</span>
+              </div>
+              <p id="battle-guide-text" class="battle-guide-text"></p>
+            </div>
+            <div class="battle-guide-actions">
+              <button id="btn-guide-next-tip" type="button" class="bg-act-btn">💬 換則指引</button>
+              <button id="btn-guide-view-items" type="button" class="bg-act-btn accent">✨ 專屬裝備</button>
+            </div>
+          </div>
+        </aside>
       </main>
 
       <!-- 下方個人商店（4格）與暫存區 -->
@@ -260,6 +343,22 @@
       </div>
 
       <div id="compendium-pool-tabs" class="compendium-pool-tabs" role="tablist" aria-label="職業與共用道具池切換"></div>
+
+      <div id="compendium-trio-row" class="compendium-trio-row" aria-label="人氣角色主題裝備快速篩選">
+        <span class="trio-row-label">角色主題捷徑：</span>
+        <button type="button" class="trio-filter-chip" data-trio-filter="miku">
+          <img data-guide-img="miku" src="/src/assets/images/anime_guide_miku_1796868268318.jpg" alt="初音" referrerpolicy="no-referrer" />
+          <span>🎵 初音・蒼音大蔥 (3)</span>
+        </button>
+        <button type="button" class="trio-filter-chip" data-trio-filter="yumeko">
+          <img data-guide-img="yumeko" src="/src/assets/images/anime_guide_yumeko_1796868268585.jpg" alt="夢子" referrerpolicy="no-referrer" />
+          <span>🃏 夢子・緋瞳王牌 (3)</span>
+        </button>
+        <button type="button" class="trio-filter-chip" data-trio-filter="remilia">
+          <img data-guide-img="remilia" src="/src/assets/images/anime_guide_remilia_1796868269023.jpg" alt="蕾米" referrerpolicy="no-referrer" />
+          <span>🦇 蕾米・紅魔神槍 (4)</span>
+        </button>
+      </div>
 
       <div class="compendium-toolbar">
         <div id="compendium-rarity-tabs" class="compendium-seg-group" role="group" aria-label="稀有度篩選">

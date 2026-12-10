@@ -15,6 +15,12 @@
       ranger:    { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.085, cropY: 0.23, cropW: 0.165, cropH: 0.34, bgPos: '15% 34%', accent: '#2dd4bf', label: '蒼音蔥歌姬' },
       arcanist:  { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.625, cropY: 0.22, cropW: 0.165, cropH: 0.34, bgPos: '71% 33%', accent: '#c084fc', label: '幻想巫女姬' },
       alchemist: { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.790, cropY: 0.22, cropW: 0.165, cropH: 0.34, bgPos: '88% 34%', accent: '#a855f7', label: '紫羅煉金姬' }
+    },
+    // 三大看板指引精靈（初音 / 夢子 / 東方蕾米）高解析獨立立繪
+    guides: {
+      miku:    '/src/assets/images/anime_guide_miku_1796868268318.jpg',
+      yumeko:  '/src/assets/images/anime_guide_yumeko_1796868268585.jpg',
+      remilia: '/src/assets/images/anime_guide_remilia_1796868269023.jpg'
     }
   };
 
@@ -39,6 +45,28 @@
       <rect x="24" y="15" width="24" height="34" rx="4" transform="rotate(10 36 32)" fill="#1e1b2e" stroke="#f43f5e" stroke-width="2"/>
       <path d="M36 23 L42 32 L36 41 L30 32 Z" fill="url(#gMain)" stroke="#fecdd3" stroke-width="1.2"/>
       <path d="M14 48 L52 14" stroke="#fda4af" stroke-width="2.5" stroke-linecap="round" opacity="0.85"/>
+    `,
+    gamble_chip: `
+      <circle cx="32" cy="32" r="21" fill="#9f1239" stroke="#facc15" stroke-width="3.2"/>
+      <circle cx="32" cy="32" r="14" fill="#1e1b2e" stroke="#fda4af" stroke-width="1.8" stroke-dasharray="5 3"/>
+      <path d="M32 21 L39 32 L32 43 L25 32 Z" fill="#f43f5e" stroke="#fef08a" stroke-width="1.4"/>
+      <circle cx="32" cy="12" r="2.2" fill="#fef08a"/><circle cx="32" cy="52" r="2.2" fill="#fef08a"/>
+      <circle cx="12" cy="32" r="2.2" fill="#fef08a"/><circle cx="52" cy="32" r="2.2" fill="#fef08a"/>
+    `,
+    gungnir: `
+      <path d="M12 52 L42 22" stroke="#9f1239" stroke-width="4.2" stroke-linecap="round"/>
+      <path d="M14 50 L40 24" stroke="#fda4af" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M34 22 L54 10 L42 30 L38 26 Z" fill="#e11d48" stroke="#fef08a" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M27 25 C22 19 16 20 14 25 C20 26 24 28 28 31 Z" fill="#be123c" stroke="#fecdd3" stroke-width="1.2"/>
+      <path d="M39 37 C45 42 44 48 39 50 C38 44 36 40 33 36 Z" fill="#be123c" stroke="#fecdd3" stroke-width="1.2"/>
+      <circle cx="48" cy="16" r="2.4" fill="#ffffff"/>
+    `,
+    crimson_tea: `
+      <path d="M14 28 H44 C44 43 38 49 29 49 C20 49 14 43 14 28 Z" fill="#f8fafc" stroke="#f43f5e" stroke-width="2"/>
+      <path d="M44 31 C51 31 51 42 43 42" fill="none" stroke="#f8fafc" stroke-width="2.6" stroke-linecap="round"/>
+      <ellipse cx="29" cy="29" rx="13" ry="3.5" fill="#e11d48"/>
+      <path d="M10 51 H48" stroke="#facc15" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M23 20 Q25 14 23 10 M31 19 Q33 13 31 9 M38 21 Q40 15 38 11" stroke="#fda4af" stroke-width="1.8" fill="none" stroke-linecap="round"/>
     `,
     gohei: `
       <path d="M20 53 L42 15" stroke="#fde68a" stroke-width="4" stroke-linecap="round"/>
@@ -147,9 +175,12 @@
   function classifyVectorKind(def) {
     if (!def) return 'gem';
     const n = def.name || '';
+    if (n.includes('岡格尼爾') || (n.includes('紅魔') && n.includes('槍'))) return 'gungnir';
+    if (n.includes('紅月紅茶') || n.includes('紅茶')) return 'crimson_tea';
+    if (n.includes('籌碼')) return 'gamble_chip';
     if (n.includes('大蔥') || n.includes('蔥')) return 'leek';
-    if (n.includes('賭牌') || n.includes('撲克')) return 'gamble_card';
-    if (n.includes('御幣') || n.includes('符') && def.cls === 'arcanist') return 'gohei';
+    if (n.includes('賭牌') || n.includes('撲克') || n.includes('同花順') || n.includes('王牌')) return 'gamble_card';
+    if (n.includes('御幣') || (n.includes('符') && def.cls === 'arcanist')) return 'gohei';
     if (def.type === 'food') return 'food';
     if (n.includes('斧') || n.includes('鐮')) return 'axe';
     if (n.includes('鎚') || n.includes('錘') || n.includes('鐘')) return 'hammer';
@@ -319,11 +350,20 @@
     };
   }
 
-  // 立即預載 4 張 Boss 立繪與 1 張戰隊主視覺
+  // 立即預載 4 張 Boss 立繪、1 張戰隊主視覺與 3 張指引角色立繪
   for (let st = 1; st <= 4; st++) {
     getManagedImage(GENERATED_ASSETS.bosses[st], getBossFallbackSvg(st));
   }
   getManagedImage(GENERATED_ASSETS.loginBanner, getClassFallbackSvg('ranger'));
+  getManagedImage(GENERATED_ASSETS.guides.miku, getClassFallbackSvg('ranger'));
+  getManagedImage(GENERATED_ASSETS.guides.yumeko, getClassFallbackSvg('berserker'));
+  getManagedImage(GENERATED_ASSETS.guides.remilia, getClassFallbackSvg('alchemist'));
+
+  function getGuideFallbackSvg(guideId) {
+    if (guideId === 'miku') return getClassFallbackSvg('ranger');
+    if (guideId === 'yumeko') return getClassFallbackSvg('berserker');
+    return getClassFallbackSvg('alchemist');
+  }
 
   window.AnimeAssets = {
     GENERATED_ASSETS,
@@ -332,6 +372,7 @@
     buildItemSvgDataUrl,
     getClassFallbackSvg,
     getBossFallbackSvg,
+    getGuideFallbackSvg,
     getManagedImage,
     attachSafeImgFallback
   };

@@ -35,8 +35,9 @@
   // 依據裝備名稱與職業自動配對最具代表性的二次元萌娘小人造型
   function getChibiArchetype(def, kind) {
     const n = (def && def.name) || '';
+    if (kind === 'gungnir' || n.includes('紅魔') || n.includes('岡格尼爾') || n.includes('蕾米')) return 'remilia_scarlet';
     if (kind === 'leek' || n.includes('大蔥') || n.includes('蔥')) return 'diva_leek';
-    if (kind === 'gamble_card' || n.includes('賭牌')) return 'yumeko_blade';
+    if (kind === 'gamble_card' || kind === 'gamble_chip' || n.includes('賭牌') || n.includes('同花順') || n.includes('王牌') || n.includes('緋瞳')) return 'yumeko_blade';
     if (kind === 'gohei' || n.includes('御幣')) return 'shrine_miko';
     if (!def) return 'diva_leek';
     if (def.cls === 'berserker') return 'yumeko_blade';
@@ -60,7 +61,12 @@
     yumeko_blade: {
       hair: '#18181b', hairShade: '#09090b', hairHi: '#52525b',
       eye: '#f43f5e', outfit: '#be123c', outfitTrim: '#f8fafc',
-      ribbon: '#fde047', slash1: '#f43f5e', slash2: '#fb923c', style: 'himecut'
+      ribbon: '#fde047', slash1: '#f43f5e', slash2: '#facc15', style: 'himecut'
+    },
+    remilia_scarlet: {
+      hair: '#c7d2fe', hairShade: '#818cf8', hairHi: '#eef2ff',
+      eye: '#e11d48', outfit: '#1e1b2e', outfitTrim: '#e11d48',
+      ribbon: '#be123c', slash1: '#f43f5e', slash2: '#fb7185', style: 'remilia'
     },
     paladin_knight: {
       hair: '#e2e8f0', hairShade: '#94a3b8', hairHi: '#ffffff',
@@ -116,16 +122,48 @@
     } else if (kind === 'gamble_card') {
       ctx.shadowColor = '#f43f5e';
       ctx.shadowBlur = 7;
+      // 扇形雙張紅金王牌
+      ctx.save();
+      ctx.rotate(-0.18);
+      ctx.fillStyle = '#1e1b2e';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(-6, -18, 9, 13, 1.8); ctx.fill(); ctx.stroke();
+      ctx.restore();
       ctx.fillStyle = '#f8fafc';
       ctx.strokeStyle = '#e11d48';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.roundRect(-5, -18, 10, 14, 2);
+      ctx.roundRect(-4, -19, 10, 14, 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#e11d48';
       ctx.beginPath();
-      ctx.moveTo(0, -14); ctx.lineTo(3, -11); ctx.lineTo(0, -8); ctx.lineTo(-3, -11); ctx.closePath();
+      ctx.moveTo(1, -15); ctx.lineTo(4, -12); ctx.lineTo(1, -9); ctx.lineTo(-2, -12); ctx.closePath();
+      ctx.fill();
+    } else if (kind === 'gungnir') {
+      // 蕾米紅魔神槍・岡格尼爾（緋紅電弧能量矛身＋雙翼護手）
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = '#9f1239';
+      ctx.lineWidth = 3.0;
+      ctx.beginPath(); ctx.moveTo(0, 9); ctx.lineTo(0, -21); ctx.stroke();
+      ctx.strokeStyle = '#fda4af';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(0, 7); ctx.lineTo(0, -20); ctx.stroke();
+      // 緋紅神槍槍鋒
+      ctx.fillStyle = '#e11d48';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-4.8, -16); ctx.lineTo(0, -29); ctx.lineTo(4.8, -16); ctx.lineTo(0, -19);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      // 蝙蝠翼護手
+      ctx.fillStyle = '#be123c';
+      ctx.beginPath();
+      ctx.moveTo(0, -15); ctx.lineTo(-7, -18); ctx.lineTo(-4.5, -13); ctx.lineTo(0, -14);
+      ctx.lineTo(4.5, -13); ctx.lineTo(7, -18); ctx.closePath();
       ctx.fill();
     } else if (kind === 'gohei') {
       // 幻想鄉巫女御幣
@@ -270,6 +308,46 @@
       ctx.closePath();
       ctx.fill();
       ctx.restore();
+    } else if (theme.style === 'remilia') {
+      // 蕾米莉亞：拍動中的緋紅惡魔蝙蝠羽翼＋微蓬淡紫藍短髮
+      const wingFlap = isAttack ? 0.45 : pose.hairSway * 1.9;
+      // 左翼
+      ctx.save();
+      ctx.translate(-5.5, 1);
+      ctx.rotate(0.18 + wingFlap);
+      ctx.fillStyle = '#9f1239';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(-11, -9, -15, -1);
+      ctx.quadraticCurveTo(-10, 1, -11, 5);
+      ctx.quadraticCurveTo(-6, 3, -6, 7);
+      ctx.quadraticCurveTo(-2, 4, 0, 4);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+      // 右翼
+      ctx.save();
+      ctx.translate(5.5, 1);
+      ctx.rotate(-0.18 - wingFlap);
+      ctx.fillStyle = '#9f1239';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(11, -9, 15, -1);
+      ctx.quadraticCurveTo(10, 1, 11, 5);
+      ctx.quadraticCurveTo(6, 3, 6, 7);
+      ctx.quadraticCurveTo(2, 4, 0, 4);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+      // 淡紫藍短波波後髮
+      ctx.fillStyle = theme.hair;
+      ctx.beginPath();
+      ctx.arc(0, -7, 9.6, 0.08 * Math.PI, 0.92 * Math.PI);
+      ctx.fill();
     } else if (theme.style === 'ponytail') {
       ctx.save();
       ctx.translate(-7, -11);
@@ -346,6 +424,21 @@
       ctx.beginPath();
       ctx.ellipse(0, -16.5, 8.5, 3.6, -0.1, 0, Math.PI * 2);
       ctx.fill(); ctx.stroke();
+    } else if (theme.style === 'remilia') {
+      // 蕾米標誌性白色荷葉邊女僕帽＋緋紅大緞帶蝴蝶結
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(0, -16.8, 9.5, 4.4, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e11d48';
+      ctx.beginPath();
+      ctx.moveTo(-1, -17.4); ctx.lineTo(-7.2, -20.8); ctx.lineTo(-5.8, -14.8); ctx.closePath();
+      ctx.moveTo(-1, -17.4); ctx.lineTo(5.2, -20.6); ctx.lineTo(3.8, -14.8); ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.arc(-1, -17.4, 1.4, 0, Math.PI * 2); ctx.fill();
     } else if (theme.style === 'knightbob') {
       ctx.fillStyle = '#facc15';
       ctx.beginPath();
@@ -444,10 +537,30 @@
       ctx.arc(0, 0, 16, -0.95, 0.85);
       ctx.stroke();
 
-      if (kind === 'leek') {
+      if (kind === 'leek' || archetype === 'diva_leek') {
         ctx.fillStyle = '#99f6e4';
-        ctx.font = 'bold 11px sans-serif';
+        ctx.font = 'bold 12px sans-serif';
         ctx.fillText('♪', 14, -12);
+        ctx.fillStyle = '#bef264';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText('♫', 22, -2);
+      } else if (kind === 'gamble_card' || archetype === 'yumeko_blade') {
+        ctx.fillStyle = '#f43f5e';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('♦', 15, -11);
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('♥', 21, 1);
+      } else if (kind === 'gungnir' || archetype === 'remilia_scarlet') {
+        // 紅魔神槍緋紅貫穿軌跡＋小蝙蝠剪影
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.2 * pose.slashAlpha;
+        ctx.beginPath();
+        ctx.moveTo(-4, 12);
+        ctx.lineTo(24, -18);
+        ctx.stroke();
+        ctx.fillStyle = '#fda4af';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText('✦', 16, -13);
       }
       ctx.restore();
     }

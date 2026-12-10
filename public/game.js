@@ -2,10 +2,12 @@
   const {
     RARITY_DEFS,
     KEYWORD_STYLES,
+    ANIME_TRIO_GUIDES,
     getShopRarityOdds,
     computeLowHpVignetteParams,
     summarizeItemPool,
-    filterCompendiumItems
+    filterCompendiumItems,
+    pickCompanionTip
   } = window.GameRules;
   const { AudioMixLimiter } = window.AudioLimiter;
   const {
@@ -13,6 +15,7 @@
     buildItemSvgDataUrl,
     getClassFallbackSvg,
     getBossFallbackSvg,
+    getGuideFallbackSvg,
     getManagedImage,
     attachSafeImgFallback
   } = window.AnimeAssets;
@@ -610,6 +613,7 @@
         } else {
           processEvents(gameState.events || []);
           updateHUD();
+          updateBattleGuide(false);
           renderShopAndStash();
         }
       }
@@ -673,12 +677,14 @@
     const colorMap = {
       diva_leek: '#2dd4bf',
       yumeko_blade: '#f43f5e',
+      remilia_scarlet: '#e11d48',
       paladin_knight: '#7dd3fc',
       shrine_miko: '#f472b6',
       ranger_elf: '#34d399',
       alchemist_goth: '#e879f9'
     };
     const col = isCrit ? '#fde047' : (colorMap[arch] || def.color || '#fb923c');
+    const name = def.name || '';
     slashVfxList.push({
       x: origin.x,
       y: origin.y,
@@ -686,7 +692,9 @@
       targetY: 8,
       color: col,
       isCrit: Boolean(isCrit),
-      isLeek: (def.name || '').includes('蔥'),
+      isLeek: name.includes('蔥') || arch === 'diva_leek',
+      isCard: name.includes('賭牌') || name.includes('同花順') || name.includes('王牌') || arch === 'yumeko_blade',
+      isGungnir: name.includes('岡格尼爾') || name.includes('紅魔') || arch === 'remilia_scarlet',
       life: 0.34,
       maxLife: 0.34,
       angle: -0.7 + (Math.random() - 0.5) * 0.5
@@ -728,7 +736,9 @@
         comboCount += 2;
         comboTimer = 3.0;
         comboPopScale = 1.5;
+        recentCoopReactionUntil = performance.now() + 4500;
         spawnCoopReactionVfx(ev);
+        updateBattleGuide(false);
       } else if (ev.type === 'thorns_reflect') {
         bossHitFlash = 0.22;
         playSfx('thorns');
@@ -1357,9 +1367,232 @@
   if (compendiumSearchEl) {
     compendiumSearchEl.addEventListener('input', () => {
       compendiumState.query = compendiumSearchEl.value;
+      syncCompendiumTrioChips();
       renderCompendium();
     });
   }
+
+  // === 人氣角色互動指引系統（初音 / 夢子 / 東方蕾米） ===
+  let activeGuideId = 'miku';
+  let guideIdleTipIdx = 0;
+  let recentCoopReactionUntil = 0;
+  let lastBattleGuideSig = '';
+
+  const lobbyGuideBannerEl = document.getElementById('lobby-guide-banner');
+  const lobbyGuideAvatarEl = document.getElementById('lobby-guide-avatar');
+  const lobbyGuideParticlesEl = document.getElementById('lobby-guide-particles');
+  const lobbyGuideNameEl = document.getElementById('lobby-guide-name');
+  const lobbyGuideBadgeEl = document.getElementById('lobby-guide-badge');
+  const lobbyGuideTipEl = document.getElementById('lobby-guide-tip');
+  const lobbyGuideItemsEl = document.getElementById('lobby-guide-items');
+
+  const battleGuideDockEl = document.getElementById('battle-guide-dock');
+  const battleGuideAvatarEl = document.getElementById('battle-guide-avatar');
+  const battleGuideParticlesEl = document.getElementById('battle-guide-particles');
+  const battleGuideNameEl = document.getElementById('battle-guide-name');
+  const battleGuideTagEl = document.getElementById('battle-guide-tag');
+  const battleGuideTextEl = document.getElementById('battle-guide-text');
+  const battleGuideStageEl = document.getElementById('battle-guide-stage');
+  const btnToggleBattleGuide = document.getElementById('btn-toggle-battle-guide');
+  const btnGuideNextTip = document.getElementById('btn-guide-next-tip');
+  const btnGuideViewItems = document.getElementById('btn-guide-view-items');
+  const compendiumTrioRowEl = document.getElementById('compendium-trio-row');
+
+  // 為頁面上所有角色立繪掛載防破圖備援
+  for (const img of document.querySelectorAll('img[data-guide-img]')) {
+    const gid = img.dataset.guideImg;
+    if (GENERATED_ASSETS.guides && GENERATED_ASSETS.guides[gid]) {
+      img.src = GENERATED_ASSETS.guides[gid];
+    }
+    attachSafeImgFallback(img, getGuideFallbackSvg(gid));
+  }
+
+  function renderGuideParticles(containerEl, particles) {
+    if (!containerEl) return;
+    containerEl.innerHTML = (particles || ['✦', '♪', '✦'])
+      .map((ch) => `<span>${escapeHtml(ch)}</span>`)
+      .join('');
+  }
+
+  function syncCompendiumTrioChips() {
+    if (!compendiumTrioRowEl) return;
+    const curQ = String(compendiumState.query || '').trim();
+    for (const btn of compendiumTrioRowEl.querySelectorAll('.trio-filter-chip')) {
+      const g = ANIME_TRIO_GUIDES[btn.dataset.trioFilter];
+      btn.classList.toggle('active', Boolean(g && curQ === g.searchKeyword));
+    }
+  }
+
+  function openCompendiumWithQuery(queryStr) {
+    compendiumState.pool = 'all';
+    compendiumState.rarity = 'all';
+    compendiumState.type = 'all';
+    compendiumState.coopOnly = false;
+    compendiumState.query = queryStr || '';
+    if (compendiumPoolTabsEl) {
+      for (const el of compendiumPoolTabsEl.querySelectorAll('.pool-tab-btn')) {
+        el.classList.toggle('active', el.dataset.pool === 'all');
+      }
+    }
+    if (compendiumRarityTabsEl) {
+      for (const el of compendiumRarityTabsEl.querySelectorAll('.seg-btn')) {
+        el.classList.toggle('active', el.dataset.rarity === 'all');
+      }
+    }
+    if (compendiumTypeSelectEl) compendiumTypeSelectEl.value = 'all';
+    if (compendiumCoopToggleEl) compendiumCoopToggleEl.classList.remove('active');
+    if (compendiumSearchEl) compendiumSearchEl.value = compendiumState.query;
+    syncCompendiumTrioChips();
+    openCompendium('all');
+  }
+
+  function triggerGuideBounce() {
+    if (!battleGuideDockEl) return;
+    battleGuideDockEl.classList.remove('pop-react');
+    void battleGuideDockEl.offsetWidth;
+    battleGuideDockEl.classList.add('pop-react');
+  }
+
+  function renderLobbyGuide() {
+    const g = ANIME_TRIO_GUIDES[activeGuideId] || ANIME_TRIO_GUIDES.miku;
+    const tip = pickCompanionTip(g.id, { screen: 'lobby' });
+    if (lobbyGuideBannerEl) lobbyGuideBannerEl.dataset.guide = g.id;
+    if (lobbyGuideAvatarEl) {
+      lobbyGuideAvatarEl.dataset.fallbackApplied = '';
+      lobbyGuideAvatarEl.src = GENERATED_ASSETS.guides[g.id];
+      attachSafeImgFallback(lobbyGuideAvatarEl, getGuideFallbackSvg(g.id));
+    }
+    renderGuideParticles(lobbyGuideParticlesEl, g.particles);
+    if (lobbyGuideNameEl) lobbyGuideNameEl.textContent = g.name;
+    if (lobbyGuideBadgeEl) lobbyGuideBadgeEl.textContent = g.badge;
+    if (lobbyGuideTipEl) lobbyGuideTipEl.innerHTML = highlightKeywordsHtml(tip.text);
+    if (lobbyGuideItemsEl) {
+      lobbyGuideItemsEl.innerHTML = g.signatureItemKeys
+        .map((k) => {
+          const it = ITEM_DEFS[k];
+          if (!it) return '';
+          return `<button type="button" class="guide-item-chip rarity-${it.rarity}" data-item-jump="${escapeHtml(it.name)}">${it.typeIcon || '✨'} ${escapeHtml(it.name)}</button>`;
+        })
+        .join('');
+    }
+  }
+
+  function updateBattleGuide(force = false) {
+    if (!battleGuideDockEl) return;
+    const g = ANIME_TRIO_GUIDES[activeGuideId] || ANIME_TRIO_GUIDES.miku;
+    const now = performance.now();
+    const ctxData = {
+      screen: 'battle',
+      bossCharging: Boolean(gameState && gameState.boss && gameState.boss.charging),
+      teamHpPct: gameState && gameState.team && gameState.team.maxHp > 0
+        ? (gameState.team.hp / gameState.team.maxHp) * 100
+        : 100,
+      pantingCount: gameState && gameState.staminaProfile ? (gameState.staminaProfile.pantingCount || 0) : 0,
+      bossHpPct: gameState && gameState.boss && gameState.boss.maxHp > 0
+        ? (gameState.boss.hp / gameState.boss.maxHp) * 100
+        : 100,
+      recentCoop: now < recentCoopReactionUntil,
+      paused: Boolean(gameState && gameState.paused),
+      victory: Boolean(gameState && gameState.status === 'victory'),
+      tipIndex: guideIdleTipIdx
+    };
+    const tip = pickCompanionTip(g.id, ctxData);
+    const sig = `${g.id}|${tip.mood}|${tip.tag}|${tip.text}`;
+    if (!force && sig === lastBattleGuideSig) return;
+    const changedReaction = lastBattleGuideSig !== '' && sig !== lastBattleGuideSig;
+    lastBattleGuideSig = sig;
+
+    battleGuideDockEl.dataset.guide = g.id;
+    battleGuideDockEl.dataset.mood = tip.mood;
+    if (battleGuideAvatarEl && battleGuideAvatarEl.dataset.currentGuide !== g.id) {
+      battleGuideAvatarEl.dataset.currentGuide = g.id;
+      battleGuideAvatarEl.dataset.fallbackApplied = '';
+      battleGuideAvatarEl.src = GENERATED_ASSETS.guides[g.id];
+      attachSafeImgFallback(battleGuideAvatarEl, getGuideFallbackSvg(g.id));
+      renderGuideParticles(battleGuideParticlesEl, g.particles);
+    }
+    if (battleGuideNameEl) battleGuideNameEl.textContent = g.name;
+    if (battleGuideTagEl) battleGuideTagEl.textContent = tip.tag;
+    if (battleGuideTextEl) battleGuideTextEl.innerHTML = highlightKeywordsHtml(tip.text);
+    if (changedReaction) triggerGuideBounce();
+  }
+
+  function selectGuide(guideId) {
+    if (!ANIME_TRIO_GUIDES[guideId]) return;
+    activeGuideId = guideId;
+    for (const btn of document.querySelectorAll('[data-guide-select]')) {
+      btn.classList.toggle('active', btn.dataset.guideSelect === guideId);
+    }
+    renderLobbyGuide();
+    updateBattleGuide(true);
+    triggerGuideBounce();
+  }
+
+  // 綁定所有指引切換按鈕（大廳＋戰鬥中同步）
+  for (const btn of document.querySelectorAll('[data-guide-select]')) {
+    btn.addEventListener('click', () => selectGuide(btn.dataset.guideSelect));
+  }
+  // 登入頁角色快捷卡：點擊直接以該角色主題開啟圖鑑
+  for (const card of document.querySelectorAll('[data-guide-jump]')) {
+    card.addEventListener('click', () => {
+      const gid = card.dataset.guideJump;
+      const g = ANIME_TRIO_GUIDES[gid];
+      if (!g) return;
+      selectGuide(gid);
+      openCompendiumWithQuery(g.searchKeyword);
+    });
+  }
+  // 大廳專屬裝備快捷點擊
+  if (lobbyGuideItemsEl) {
+    lobbyGuideItemsEl.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-item-jump]');
+      if (!chip) return;
+      openCompendiumWithQuery(chip.dataset.itemJump);
+    });
+  }
+  // 圖鑑內角色主題快捷按鈕
+  if (compendiumTrioRowEl) {
+    compendiumTrioRowEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-trio-filter]');
+      if (!btn) return;
+      const g = ANIME_TRIO_GUIDES[btn.dataset.trioFilter];
+      if (!g) return;
+      const nextQ = String(compendiumState.query || '').trim() === g.searchKeyword ? '' : g.searchKeyword;
+      openCompendiumWithQuery(nextQ);
+    });
+  }
+  // 戰鬥中看板娘互動按鈕
+  if (btnToggleBattleGuide && battleGuideDockEl) {
+    btnToggleBattleGuide.addEventListener('click', () => {
+      const isCollapsed = battleGuideDockEl.classList.toggle('collapsed');
+      btnToggleBattleGuide.textContent = isCollapsed ? '＋' : '−';
+      btnToggleBattleGuide.title = isCollapsed ? '展開指引' : '收合指引';
+    });
+  }
+  const cycleNextTip = () => {
+    guideIdleTipIdx = (guideIdleTipIdx + 1) % 3;
+    recentCoopReactionUntil = 0;
+    updateBattleGuide(true);
+    triggerGuideBounce();
+  };
+  if (btnGuideNextTip) btnGuideNextTip.addEventListener('click', cycleNextTip);
+  if (battleGuideStageEl) battleGuideStageEl.addEventListener('click', cycleNextTip);
+  if (btnGuideViewItems) {
+    btnGuideViewItems.addEventListener('click', () => {
+      const g = ANIME_TRIO_GUIDES[activeGuideId] || ANIME_TRIO_GUIDES.miku;
+      openCompendiumWithQuery(g.searchKeyword);
+    });
+  }
+
+  // 每 14 秒在和平狀態輕柔輪播下一則實用戰術小指引
+  setInterval(() => {
+    if (gameState && gameState.status === 'playing' && !gameState.paused) {
+      guideIdleTipIdx = (guideIdleTipIdx + 1) % 3;
+      updateBattleGuide(false);
+    }
+  }, 14000);
+
+  selectGuide('miku');
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && compendiumState.open) {
@@ -1636,11 +1869,40 @@
       ctx.lineTo(hx, hy);
       ctx.stroke();
 
-      if (sv.isLeek && p < 0.7) {
+      if (sv.isLeek && p < 0.75) {
         ctx.fillStyle = '#99f6e4';
         ctx.globalAlpha = fade;
         ctx.font = 'bold 13px sans-serif';
         ctx.fillText('♪', hx + 6, hy);
+        ctx.fillStyle = '#bef264';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('♫', tx - 4, ty + 4);
+      } else if (sv.isCard && p < 0.78) {
+        ctx.fillStyle = '#fb7185';
+        ctx.globalAlpha = fade;
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('♦', hx + 5, hy - 2);
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('♥', tx - 3, ty + 3);
+      } else if (sv.isGungnir && p < 0.85) {
+        // 蕾米紅魔神槍・岡格尼爾緋紅貫穿能量矛頭
+        const ang = Math.atan2(sv.targetY - sv.y, sv.targetX - sv.x);
+        ctx.save();
+        ctx.translate(hx, hy);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#f43f5e';
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.4;
+        ctx.globalAlpha = fade;
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.lineTo(-7, -5);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-7, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
       ctx.restore();
     }
