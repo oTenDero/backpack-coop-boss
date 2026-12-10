@@ -173,12 +173,11 @@
           </div>
 
           <div class="tactics-row">
-            <div class="tactics-group">
-              <button id="tac-overdrive" class="btn-tactic" title="5秒內冷卻加速 +35%（耗體+20%）並獲得 3 層迅捷">🔥 猛攻</button>
-              <button id="tac-fortify" class="btn-tactic" title="立即獲得 38 護盾與 3 層堅壁">🛡️ 鐵壁</button>
-              <button id="tac-breathe" class="btn-tactic" title="立即恢復 38 體力、解除喘氣並獲得 3 層專注">⚡ 調息</button>
+            <div id="dps-players-strip" class="dps-players-strip" aria-label="各玩家即時 DPS">
+              <span class="dps-empty-hint">📊 等待玩家輸出…</span>
             </div>
             <div class="combat-quick-actions">
+              <button id="btn-toggle-combat-log" type="button" class="btn-combat-log" title="展開／收合戰鬥文字紀錄（滑鼠懸停可查看完整傷害公式）">📜 戰報</button>
               <button id="btn-next-stage" class="btn-next-stage hidden">🔥 下一關</button>
               <button id="btn-pause" class="btn-pause">⏸️ 暫停</button>
             </div>
@@ -263,7 +262,8 @@
               </div>
             </div>
             <div class="shop-action-group">
-              <button id="btn-gold-upgrade" type="button" class="btn-upgrade" title="滿版後消耗個人金幣強化個人裝備效能與攻速，並為全隊補 +12 護盾">⚒️ 淬鍊 Lv.0 (12💰)</button>
+              <span id="shop-auto-refresh-tag" class="shop-auto-refresh-tag" title="商店每 15 秒免費自動刷新一次">⏱️ 15s 免費刷新</span>
+              <button id="btn-gold-upgrade" type="button" class="btn-upgrade" title="滿版後消耗個人金幣純強化個人裝備效能（無冷卻加速防卡頓），並為全隊補 +10 護盾">⚒️ 淬鍊 Lv.0 (12💰)</button>
               <button id="btn-refresh" class="btn-gold">刷新商店 (2💰)</button>
             </div>
           </div>
@@ -310,9 +310,20 @@
           <div class="players-row utility-players-row" id="hud-players"></div>
         </div>
         <div class="room-actions utility-actions">
+          <label class="vfx-select-wrap" title="調整瀏覽器特效強度，滿版時可降載維持流暢">
+            <span>✨ 特效</span>
+            <select id="vfx-level-select" class="vfx-select" aria-label="特效強度選擇">
+              <option value="100">全開 100%</option>
+              <option value="70">70%</option>
+              <option value="50">50%</option>
+              <option value="30">30%</option>
+              <option value="0">0% 極速</option>
+            </select>
+          </label>
+          <button id="btn-switch-class" type="button" class="btn-secondary" title="隨時選擇或更換你的個人職業（僅刷新自己的商店，不影響隊友戰鬥）">🎭 職業</button>
           <button id="btn-open-compendium-hud" type="button" class="btn-secondary btn-compendium-mini" title="開啟 315 件道具圖鑑">📖 圖鑑</button>
           <button id="btn-mute" class="btn-secondary btn-mute" title="切換戰鬥音效（內建防爆音限流混音）">🔊 音效</button>
-          <button id="btn-back-lobby" class="btn-secondary">大廳</button>
+          <button id="btn-back-lobby" class="btn-secondary" title="僅自己離開此房間，不會重開或打斷隊友的戰鬥">🚪 離開</button>
           <button id="btn-restart" class="btn-secondary">重開</button>
         </div>
       </footer>
@@ -453,6 +464,36 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 戰鬥文字紀錄抽屜（預設收合零卡頓，滑鼠移上傷害列可顯示完整計算公式） -->
+  <aside id="combat-log-panel" class="combat-log-panel hidden" role="region" aria-label="戰鬥文字紀錄">
+    <div class="combat-log-header">
+      <div class="combat-log-title-wrap">
+        <span>📜 戰鬥紀錄</span>
+        <span class="combat-log-hint">滑鼠移至傷害列可看公式</span>
+      </div>
+      <div class="combat-log-actions">
+        <button id="btn-clear-combat-log" type="button" class="combat-log-mini-btn" title="清除畫面紀錄">清空</button>
+        <button id="btn-close-combat-log" type="button" class="combat-log-mini-btn" title="關閉戰報">✕</button>
+      </div>
+    </div>
+    <div id="combat-log-list" class="combat-log-list" role="log"></div>
+  </aside>
+
+  <!-- 中途加入／隨時切換個人職業彈窗（僅影響本人商店與職業被動，不重開或中斷隊友戰鬥） -->
+  <div id="class-picker-modal" class="class-picker-modal hidden" role="dialog" aria-modal="true" aria-labelledby="class-picker-title">
+    <div id="class-picker-backdrop" class="class-picker-backdrop"></div>
+    <div class="class-picker-card">
+      <div class="class-picker-header">
+        <div>
+          <h3 id="class-picker-title">🎭 選擇你的個人職業</h3>
+          <p class="class-picker-sub">僅套用於你自己的職業被動並刷新個人商店，不會中斷或重開隊友正在進行的戰鬥！</p>
+        </div>
+        <button id="btn-close-class-picker" type="button" class="btn-secondary" aria-label="關閉職業視窗">✕ 關閉</button>
+      </div>
+      <div id="class-picker-grid" class="class-select-grid class-picker-grid"></div>
     </div>
   </div>
 

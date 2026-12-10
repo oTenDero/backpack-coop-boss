@@ -480,23 +480,86 @@ test('Reduced ~30% gold economy, diminishing gold upgrade sink, and stage entry 
   assert.equal(b5.powerPct, 15);
   assert.equal(b10.powerPct, 25); // Lv6-10 slowed to +2%/lvl
   assert.equal(bMax.powerBonus, GOLD_UPGRADE_CONFIG.maxPowerBonus);
-  assert.equal(bMax.hasteBonus, GOLD_UPGRADE_CONFIG.maxHasteBonus);
+  assert.equal(b1.hasteBonus, 0, 'gold upgrade must not grant cooldown haste');
+  assert.equal(bMax.hasteBonus, 0, 'gold upgrade hasteBonus must stay 0 at cap');
   assert.equal(bMax.isCapped, true);
 
-  // Stage transition shield protects against high-ATK Boss opening hit
-  const p1 = computeStageEntryProtection(24, 0);
-  assert.equal(p1.shield, 40);
+  // Stage transition shield protects against high-ATK Boss opening hit without over-shielding
+  const p1 = computeStageEntryProtection(28, 0);
+  assert.equal(p1.shield, 36);
   assert.ok(p1.graceSec >= 1.5);
   assert.ok(p1.cdPrecharge > 0);
 
-  const p8 = computeStageEntryProtection(170, 0);
-  assert.ok(p8.shield >= Math.round(170 * 1.5), `Stage 8 entry shield (${p8.shield}) must survive first Boss hit`);
+  const p8 = computeStageEntryProtection(210, 0);
+  assert.ok(p8.shield >= Math.round(210 * 1.25), `Stage 8 entry shield (${p8.shield}) must survive first Boss hit`);
 
-  // Leftover shield carry-over (50%, capped at 2.5x new Boss ATK)
+  // Leftover shield carry-over (40%, capped at 1.85x new Boss ATK)
   const pCarry = computeStageEntryProtection(100, 420);
-  assert.equal(pCarry.shield, 210);
+  assert.equal(pCarry.shield, 168);
   const pCarryCap = computeStageEntryProtection(100, 9999);
-  assert.equal(pCarryCap.shield, 250);
+  assert.equal(pCarryCap.shield, 185);
+});
+
+test('15s free shop refresh, VFX intensity tiers (100/70/50/30/0), shield balance, and damage formula breakdown', () => {
+  const {
+    SHOP_AUTO_REFRESH_SEC,
+    COMBAT_BALANCE_CONFIG,
+    VFX_LEVELS,
+    normalizeVfxLevel,
+    getVfxProfile,
+    computeShieldDecay,
+    computeBossShieldShredMultiplier,
+    buildDamageFormulaBreakdown
+  } = require('./gameRules');
+
+  assert.equal(SHOP_AUTO_REFRESH_SEC, 15);
+  assert.deepEqual(VFX_LEVELS, [100, 70, 50, 30, 0]);
+  assert.equal(normalizeVfxLevel(100), 100);
+  assert.equal(normalizeVfxLevel(68), 70);
+  assert.equal(normalizeVfxLevel(0), 0);
+  assert.equal(normalizeVfxLevel('invalid'), 100);
+
+  const v100 = getVfxProfile(100);
+  const v70 = getVfxProfile(70);
+  const v50 = getVfxProfile(50);
+  const v30 = getVfxProfile(30);
+  const v0 = getVfxProfile(0);
+
+  assert.ok(v100.maxFloatingTexts > v70.maxFloatingTexts);
+  assert.ok(v70.maxFloatingTexts > v50.maxFloatingTexts);
+  assert.ok(v50.maxFloatingTexts > v30.maxFloatingTexts);
+  assert.equal(v0.maxFloatingTexts, 0);
+  assert.equal(v0.maxSlashVfx, 0);
+  assert.equal(v0.enableShake, false);
+  assert.equal(v0.enableBoardStickers, false);
+  assert.equal(v100.enableShake, true);
+  assert.equal(v30.enableShake, false);
+
+  // Shield decay & Boss phase shred
+  assert.ok(COMBAT_BALANCE_CONFIG.shieldGainMultiplier < 1.0);
+  assert.equal(computeShieldDecay(100, 1.0), 0, 'no decay during opening 2s grace');
+  assert.equal(computeShieldDecay(100, 3.0), 8);
+  assert.equal(computeShieldDecay(10, 3.0), 3);
+  assert.equal(computeBossShieldShredMultiplier(1), 1);
+  assert.equal(computeBossShieldShredMultiplier(3), 1.3);
+
+  // Damage formula breakdown string
+  const formula = buildDamageFormulaBreakdown({
+    baseDamage: 40,
+    adjDamage: 12,
+    mightBonus: 6,
+    classPct: 12,
+    upgradePct: 9,
+    vulnerablePct: 20,
+    isCrit: true,
+    armorFlat: 4,
+    markBonus: 5,
+    finalDamage: 138
+  });
+  assert.ok(formula.includes('基礎 40'));
+  assert.ok(formula.includes('鄰近星號 +12'));
+  assert.ok(formula.includes('暴擊 1.65'));
+  assert.ok(formula.includes('＝ 138'));
 });
 
 test('Expanded 19-sticker pack & Auto Board Sticker Director (<= 3 per 10s, min 3.1s interval)', () => {
@@ -543,5 +606,6 @@ test('Expanded 19-sticker pack & Auto Board Sticker Director (<= 3 per 10s, min 
   assert.equal(t5.ok, true);
   assert.equal(BOARD_STICKER_CONFIG.maxPerWindow, 3);
 });
+
 
 

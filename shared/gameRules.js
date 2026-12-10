@@ -568,9 +568,9 @@
         '節奏攻略♪ 搭配【蒼音蔥律湧泉】補回體力，就能維持高攻速不喘氣！'
       ],
       reactions: {
-        boss_charging: { mood: 'alert', tag: '⚠️ 蓄力打斷', text: 'Boss 在蓄力大招啦！快把輸出全開打斷進度條，或按下【緊急鐵壁】護盾！' },
+        boss_charging: { mood: 'alert', tag: '⚠️ 蓄力打斷', text: 'Boss 在蓄力大招啦！快把輸出全開打斷進度條，或補上防具護盾硬扛喔♪' },
         low_hp:        { mood: 'alert', tag: '💗 緊急治療', text: '血量低於 30% 啦！快補防具與回生藥水，撐住就能反敗為勝♪' },
-        stamina_panting: { mood: 'alert', tag: '💦 體力喘氣', text: '武器太多在喘氣啦♪ 快按【戰術調息】或擺【減耗飾品／體力藥水】救場！' },
+        stamina_panting: { mood: 'alert', tag: '💦 體力喘氣', text: '武器太多在喘氣啦♪ 快擺【減耗飾品／體力藥水】救場，或精簡主力武器！' },
         boss_low_hp:   { mood: 'hype', tag: '✨ 機率大漲', text: 'Boss 殘血了♪ 商店史詩與傳說機率正在飆升，趁現在補齊終極連攜裝備！' },
         coop_triggered: { mood: 'hype', tag: '🌟 連攜合奏', text: '太棒啦♪ 剛剛的【團隊連攜】完美共鳴，繼續保持這個節奏！' },
         paused:        { mood: 'calm', tag: '⏸️ 調陣時間', text: '暫停中♪ 右鍵或按 R 可旋轉 90°，把星號格子都貼滿核心武器吧！' },
@@ -594,7 +594,7 @@
         '商店刷新只要 2 金幣，但存錢等到 Boss 低血量再梭哈刷傳說可是必勝技巧喔～'
       ],
       reactions: {
-        boss_charging: { mood: 'alert', tag: '🔥 高風險時刻', text: '多麼美妙的危機感！快全火力擊碎蓄力條，或者用【緊急鐵壁】接下這一賭局♥' },
+        boss_charging: { mood: 'alert', tag: '🔥 高風險時刻', text: '多麼美妙的危機感！快全火力擊碎蓄力條，或者補好護盾接下這一賭局♥' },
         low_hp:        { mood: 'alert', tag: '🩸 背水一戰', text: '瀕死邊緣才最讓人心跳加速呢～不過可別真的輸掉囉，快補護盾與回血！' },
         stamina_panting: { mood: 'alert', tag: '😮‍💨 籌碼透支', text: '擺超過 4 把武器讓體力透支了呢～賣掉冗餘武器或補【減耗飾品】吧♦' },
         boss_low_hp:   { mood: 'hype', tag: '🎰 傳說梭哈', text: 'Boss 血量見底、傳說機率大漲了呢♥ 快按「刷新商店」，來場瘋狂的豪賭吧！' },
@@ -620,9 +620,9 @@
         '集齊多樣正面增益再啟動【紅魔命運懷錶・紅月】，見證命運紅線的光束審判吧！'
       ],
       reactions: {
-        boss_charging: { mood: 'alert', tag: '🌙 紅月警戒', text: '區區這點威壓也敢放肆？立刻集中火力打斷蓄力，或開啟【緊急鐵壁】！' },
+        boss_charging: { mood: 'alert', tag: '🌙 紅月警戒', text: '區區這點威壓也敢放肆？立刻集中火力打斷蓄力，或補滿護盾正面迎擊！' },
         low_hp:        { mood: 'alert', tag: '🩸 猩紅危機', text: '別露出難看的姿態！快喝下【紅魔館紅月紅茶】與護盾防具穩住陣腳！' },
-        stamina_panting: { mood: 'alert', tag: '⚡ 魔力枯竭', text: '貪心裝備過多武器會讓體力喘氣。立即按下【戰術調息】重整態勢！' },
+        stamina_panting: { mood: 'alert', tag: '⚡ 魔力枯竭', text: '貪心裝備過多武器會讓體力喘氣。快補【減耗飾品／回體藥水】重整態勢！' },
         boss_low_hp:   { mood: 'hype', tag: '🔱 命運終局', text: '終局已定！商店傳說神兵機率正高，快去尋找【紅魔真槍・緋紅岡格尼爾】收尾！' },
         coop_triggered: { mood: 'hype', tag: '🦇 紅月共鳴', text: '漂亮！這就是操縱命運之線的【團隊連攜】之力，繼續壓制對手！' },
         paused:        { mood: 'calm', tag: '⏳ 命運暫止', text: '時間暫停了……好好調整 14×10 棋盤陣型，讓每道星號都發揮極致！' },
@@ -724,13 +724,15 @@
     return Math.min(30, PERSONAL_GOLD_CONFIG.stageClearBase + st * PERSONAL_GOLD_CONFIG.stageClearPerStage);
   }
 
-  // ==================== 後期滿版金幣消耗：個人裝備淬鍊（遞減微幅強化 + 全隊護盾） ====================
+  // ==================== 商店免費自動刷新週期 ====================
+  const SHOP_AUTO_REFRESH_SEC = 15;
+
+  // ==================== 後期滿版金幣消耗：個人裝備淬鍊（純效能遞減微增幅，無冷卻加速防卡頓） ====================
   const GOLD_UPGRADE_CONFIG = {
     baseCost: 12,
     costStep: 6,                   // Lv.1=12g, Lv.2=18g, Lv.3=24g, Lv.4=30g...
-    maxPowerBonus: 0.40,           // 最高 +40% 個人裝備效能（傷害/護盾/治療）
-    maxHasteBonus: 0.20,           // 最高 +20% 個人裝備冷卻速度
-    teamShieldPerUpgrade: 12       // 每次淬鍊額外為全隊補充 +12 即時護盾
+    maxPowerBonus: 0.35,           // 最高 +35% 個人裝備效能（傷害/護盾/治療），不加速冷卻避免卡頓與失衡
+    teamShieldPerUpgrade: 10       // 每次淬鍊額外為全隊補充 +10 即時護盾
   };
 
   function getGoldUpgradeCost(currentLevel = 0) {
@@ -739,10 +741,10 @@
   }
 
   /**
-   * 個人裝備淬鍊收益採三段遞減，確保滿版後花錢有感但絕不失衡：
-   * - Lv.1~5：每級 +3% 效能 / +1.5% 攻速
-   * - Lv.6~10：每級 +2% 效能 / +1.0% 攻速
-   * - Lv.11+：每級 +1% 效能 / +0.5% 攻速（硬上限 +40% 效能 / +20% 攻速）
+   * 個人裝備淬鍊收益採三段遞減，純強化「效能（傷/盾/療）」，不影響冷卻速度：
+   * - Lv.1~5：每級 +3% 效能
+   * - Lv.6~10：每級 +2% 效能
+   * - Lv.11+：每級 +1% 效能（硬上限 +35% 效能）
    */
   function getGoldUpgradeBonus(level = 0) {
     const lvl = Math.max(0, Math.floor(Number(level) || 0));
@@ -751,28 +753,47 @@
     const t3 = Math.max(0, lvl - 10);
 
     const rawPower = t1 * 0.03 + t2 * 0.02 + t3 * 0.01;
-    const rawHaste = t1 * 0.015 + t2 * 0.01 + t3 * 0.005;
     const powerBonus = Number(Math.min(GOLD_UPGRADE_CONFIG.maxPowerBonus, rawPower).toFixed(4));
-    const hasteBonus = Number(Math.min(GOLD_UPGRADE_CONFIG.maxHasteBonus, rawHaste).toFixed(4));
-    const isCapped = powerBonus >= GOLD_UPGRADE_CONFIG.maxPowerBonus && hasteBonus >= GOLD_UPGRADE_CONFIG.maxHasteBonus;
+    const isCapped = powerBonus >= GOLD_UPGRADE_CONFIG.maxPowerBonus;
 
     return {
       level: lvl,
       powerBonus,
-      hasteBonus,
+      hasteBonus: 0,
       powerPct: Math.round(powerBonus * 100),
-      hastePct: Number((hasteBonus * 100).toFixed(1)),
+      hastePct: 0,
       nextCost: getGoldUpgradeCost(lvl),
       isCapped
     };
   }
 
-  // ==================== 關卡開局／換關防護護盾（防高攻 Boss 開局秒殺） ====================
+  // ==================== 戰鬥攻防平衡（適度削弱無限堆盾，強化 Boss 壓迫感以鼓勵輸出配裝） ====================
+  const COMBAT_BALANCE_CONFIG = {
+    shieldGainMultiplier: 0.82,      // 裝備產盾微調為 82%，避免純堆盾完全無壓
+    shieldDecayIntervalSec: 2.0,     // 每 2 秒自然衰減部分過高護盾（開局 2 秒保護期不衰減）
+    shieldDecayRatio: 0.08,          // 每次衰減目前護盾 8%
+    shieldDecayMinFlat: 3,           // 至少衰減 3 點
+    bossPhaseShieldShredStep: 0.15   // Boss 第 2 階段起每升 1 階對護盾造成額外 +15% 破盾傷害
+  };
+
+  function computeShieldDecay(currentShield, elapsedTimeSec = 0) {
+    const sh = Math.max(0, Number(currentShield) || 0);
+    if (sh <= 0 || elapsedTimeSec < 2.0) return 0;
+    const decay = Math.max(COMBAT_BALANCE_CONFIG.shieldDecayMinFlat, Math.round(sh * COMBAT_BALANCE_CONFIG.shieldDecayRatio));
+    return Math.min(sh, decay);
+  }
+
+  function computeBossShieldShredMultiplier(bossPhase = 1) {
+    const ph = Math.max(1, Math.floor(Number(bossPhase) || 1));
+    return Number((1 + Math.max(0, ph - 1) * COMBAT_BALANCE_CONFIG.bossPhaseShieldShredStep).toFixed(2));
+  }
+
+  // ==================== 關卡開局／換關防護護盾（防高攻 Boss 開局秒殺，同時不過度寬鬆） ====================
   const STAGE_TRANSITION_CONFIG = {
-    entryShieldAtkMult: 1.65,      // 進關即獲得約 Boss 攻擊力 1.65 倍的開局防護盾
-    minEntryShield: 40,            // 最低開局護盾保底
-    carryShieldRatio: 0.5,         // 換關時最多可繼承上關剩餘護盾的 50%（取較高值）
-    maxCarryAtkMult: 2.5,          // 繼承護盾上限為新 Boss 攻擊力的 2.5 倍
+    entryShieldAtkMult: 1.25,      // 進關獲得約 Boss 攻擊力 1.25 倍的開局防護盾（保住首擊不秒殺）
+    minEntryShield: 36,            // 最低開局護盾保底
+    carryShieldRatio: 0.40,        // 換關時最多繼承上關剩餘護盾的 40%（取較高值）
+    maxCarryAtkMult: 1.85,         // 繼承護盾上限為新 Boss 攻擊力的 1.85 倍
     openingGraceSec: 1.8,          // Boss 首擊延遲 1.8 秒，讓防具/奶裝先啟動
     nextStageCdPrecharge: 0.35     // 換關時棋盤道具預充 35% 冷卻進度
   };
@@ -795,6 +816,76 @@
       graceSec: STAGE_TRANSITION_CONFIG.openingGraceSec,
       cdPrecharge: STAGE_TRANSITION_CONFIG.nextStageCdPrecharge
     };
+  }
+
+  // ==================== 瀏覽器端特效強度分級（100% / 70% / 50% / 30% / 0%） ====================
+  const VFX_LEVELS = [100, 70, 50, 30, 0];
+
+  function normalizeVfxLevel(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return 100;
+    let best = 100;
+    let bestDist = Infinity;
+    for (const lv of VFX_LEVELS) {
+      const d = Math.abs(lv - n);
+      if (d < bestDist) {
+        bestDist = d;
+        best = lv;
+      }
+    }
+    return best;
+  }
+
+  function getVfxProfile(rawLevel = 100) {
+    const level = normalizeVfxLevel(rawLevel);
+    const ratio = level / 100;
+    return {
+      level,
+      ratio,
+      maxFloatingTexts: level === 0 ? 0 : Math.max(8, Math.round(40 * ratio)),
+      maxSlashVfx: level === 0 ? 0 : Math.max(4, Math.round(24 * ratio)),
+      maxCoopVfx: level === 0 ? 0 : Math.max(2, Math.round(10 * ratio)),
+      coopParticleCount: level === 0 ? 0 : Math.max(4, Math.round(18 * ratio)),
+      slashSpawnChance: ratio,
+      floatTextSampleRate: level === 0 ? 0 : Math.min(1, ratio + 0.15),
+      enableShake: level >= 50,
+      enableHitFlash: level >= 30,
+      enableBoardStickers: level >= 30,
+      enableDomPops: level >= 50,
+      enableTriggerAnim: level >= 30,
+      bossPortraitFps: level === 0 ? 6 : level <= 30 ? 12 : 24
+    };
+  }
+
+  /**
+   * 產生精簡且可讀的傷害計算公式字串（供戰報滑鼠懸停 Tooltip 顯示）
+   */
+  function buildDamageFormulaBreakdown(p = {}) {
+    const parts = [];
+    const base = Math.round(Number(p.baseDamage) || 0);
+    if (base > 0) parts.push(`基礎 ${base}`);
+    if (p.adjDamage > 0) parts.push(`鄰近星號 +${Math.round(p.adjDamage)}`);
+    if (p.mightBonus > 0) parts.push(`戰意 +${Math.round(p.mightBonus)}`);
+    if (p.resonanceBonus > 0) parts.push(`魔力共鳴 +${Math.round(p.resonanceBonus)}`);
+    if (p.comboScaleBonus > 0) parts.push(`道具聯動 +${Math.round(p.comboScaleBonus)}`);
+
+    const mults = [];
+    if (p.classPct > 0) mults.push(`職業 +${p.classPct}%`);
+    if (p.upgradePct > 0) mults.push(`淬鍊 +${p.upgradePct}%`);
+    if (p.empowerPct > 0) mults.push(`賦能 +${p.empowerPct}%`);
+    if (p.vulnerablePct > 0) mults.push(`破甲 +${p.vulnerablePct}%`);
+    if (p.mutationMult && p.mutationMult !== 1) mults.push(`突變 ×${Number(p.mutationMult).toFixed(2)}`);
+
+    let expr = parts.length ? `(${parts.join(' + ')})` : '特效傷害';
+    if (mults.length) expr += ` × [${mults.join(' · ')}]`;
+    if (p.comboBurst > 0) expr += ` + 引爆 ${Math.round(p.comboBurst)}`;
+    if (p.isCrit) expr += ' × 暴擊 1.65';
+    if (p.isComboStrike) expr += ' × 連擊追加';
+    if (p.armorFlat > 0 && base > 0) expr += ` − 頭目減傷 ${p.armorFlat}`;
+    if (p.markBonus > 0) expr += ` + 獵印穿透 ${p.markBonus}`;
+    if (p.coopBonus > 0) expr += ` + 團隊連攜 ${Math.round(p.coopBonus)}`;
+    expr += ` ＝ ${Math.round(Number(p.finalDamage) || 0)}`;
+    return expr;
   }
 
   // ==================== 團隊共用資源【混沌星塵 (Chaos Dust)】與【命運大輪盤】 ====================
@@ -986,8 +1077,11 @@
     KEYWORD_STYLES,
     ANIME_TRIO_GUIDES,
     PERSONAL_GOLD_CONFIG,
+    SHOP_AUTO_REFRESH_SEC,
     GOLD_UPGRADE_CONFIG,
+    COMBAT_BALANCE_CONFIG,
     STAGE_TRANSITION_CONFIG,
+    VFX_LEVELS,
     CHAOS_DUST_CONFIG,
     CHAOS_MUTATIONS,
     classifyItemRarity,
@@ -1010,7 +1104,12 @@
     getStageClearPersonalGold,
     getGoldUpgradeCost,
     getGoldUpgradeBonus,
+    computeShieldDecay,
+    computeBossShieldShredMultiplier,
     computeStageEntryProtection,
+    normalizeVfxLevel,
+    getVfxProfile,
+    buildDamageFormulaBreakdown,
     clampChaosDust,
     rollChaosMutation
   };

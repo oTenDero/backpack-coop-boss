@@ -93,9 +93,7 @@
   function drawHeldWeapon(ctx, def, kind) {
     ctx.save();
     if (kind === 'leek') {
-      // 超高辨識度翠綠大蔥（白蔥根＋雙叉翠綠蔥葉＋音律微光）
-      ctx.shadowColor = '#4ade80';
-      ctx.shadowBlur = 7;
+      // 超高辨識度翠綠大蔥（白蔥根＋雙叉翠綠蔥葉，零 shadowBlur 高速繪製）
       ctx.fillStyle = '#f8fafc';
       ctx.strokeStyle = '#15803d';
       ctx.lineWidth = 1.2;
@@ -120,8 +118,6 @@
       ctx.closePath();
       ctx.fill();
     } else if (kind === 'gamble_card') {
-      ctx.shadowColor = '#f43f5e';
-      ctx.shadowBlur = 7;
       // 扇形雙張紅金王牌
       ctx.save();
       ctx.rotate(-0.18);
@@ -142,9 +138,7 @@
       ctx.moveTo(1, -15); ctx.lineTo(4, -12); ctx.lineTo(1, -9); ctx.lineTo(-2, -12); ctx.closePath();
       ctx.fill();
     } else if (kind === 'gungnir') {
-      // 蕾米紅魔神槍・岡格尼爾（緋紅電弧能量矛身＋雙翼護手）
-      ctx.shadowColor = '#f43f5e';
-      ctx.shadowBlur = 10;
+      // 蕾米紅魔神槍・岡格尼爾（緋紅能量矛身＋雙翼護手）
       ctx.strokeStyle = '#9f1239';
       ctx.lineWidth = 3.0;
       ctx.beginPath(); ctx.moveTo(0, 9); ctx.lineTo(0, -21); ctx.stroke();
@@ -198,8 +192,6 @@
     } else if (kind === 'greatsword' || kind === 'sword') {
       const len = kind === 'greatsword' ? 23 : 18;
       const w = kind === 'greatsword' ? 5.2 : 3.6;
-      ctx.shadowColor = def.color || '#fde047';
-      ctx.shadowBlur = 6;
       ctx.fillStyle = '#f8fafc';
       ctx.beginPath();
       ctx.moveTo(-w / 2, -3); ctx.lineTo(0, -len - 4); ctx.lineTo(w / 2, -3);
@@ -228,8 +220,6 @@
       ctx.strokeStyle = '#d97706';
       ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.moveTo(0, 7); ctx.lineTo(0, -20); ctx.stroke();
-      ctx.shadowColor = def.color || '#c084fc';
-      ctx.shadowBlur = 8;
       ctx.fillStyle = def.color || '#c084fc';
       ctx.beginPath(); ctx.arc(0, -22, 4.8, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ffffff';
@@ -253,7 +243,7 @@
   /**
    * 繪製二次元萌娘 Q 版角色揮舞武器（支援雙馬尾/姬髮式/巫女蝴蝶結/騎士短髮/哥德貝雷帽 + 眨眼/揮砍/喘氣暈眩表情）
    */
-  function drawAnimeChibiWielder(ctx, def, kind, pose) {
+  function drawAnimeChibiWielder(ctx, def, kind, pose, allowSlash = true) {
     const archetype = getChibiArchetype(def, kind);
     const theme = CHIBI_THEMES[archetype] || CHIBI_THEMES.diva_leek;
     const isAttack = pose.expression === 'attack';
@@ -518,15 +508,12 @@
     drawHeldWeapon(ctx, def, kind);
     ctx.restore();
 
-    if (pose.slashAlpha > 0.02) {
+    if (allowSlash && pose.slashAlpha > 0.02) {
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
       ctx.translate(6 + pose.bodyOffsetX, 2 + pose.bodyOffsetY * 0.4);
       ctx.strokeStyle = theme.slash1;
-      ctx.shadowColor = theme.slash1;
-      ctx.shadowBlur = 10;
       ctx.lineWidth = 4.2 * pose.slashAlpha;
-      ctx.globalAlpha = pose.slashAlpha * 0.92;
+      ctx.globalAlpha = pose.slashAlpha * 0.85;
       ctx.beginPath();
       ctx.arc(0, 0, 21, -1.15, 0.95);
       ctx.stroke();
@@ -611,7 +598,8 @@
       phaseSeed: animCtx ? animCtx.phaseSeed : hashString(def.key)
     });
 
-    drawAnimeChibiWielder(ctx, def, kind, pose);
+    const allowSlash = !animCtx || animCtx.vfxLevel === undefined || animCtx.vfxLevel > 0;
+    drawAnimeChibiWielder(ctx, def, kind, pose, allowSlash);
     ctx.restore();
   }
 

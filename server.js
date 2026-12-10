@@ -37,7 +37,9 @@ const {
 const {
   STAMINA_CONFIG,
   PERSONAL_GOLD_CONFIG,
+  SHOP_AUTO_REFRESH_SEC,
   GOLD_UPGRADE_CONFIG,
+  COMBAT_BALANCE_CONFIG,
   CHAOS_DUST_CONFIG,
   CHAOS_MUTATIONS,
   getShopRarityOdds,
@@ -50,7 +52,10 @@ const {
   getBossMilestonePersonalGold,
   getStageClearPersonalGold,
   getGoldUpgradeBonus,
+  computeShieldDecay,
+  computeBossShieldShredMultiplier,
   computeStageEntryProtection,
+  buildDamageFormulaBreakdown,
   clampChaosDust,
   rollChaosMutation
 } = require('./shared/gameRules');
@@ -139,12 +144,7 @@ const REFRESH_COST = 2;
 const SHOP_SLOTS = 4;
 
 const CLASS_IDS = Object.keys(CLASSES);
-
-const TACTICS_DEFS = {
-  overdrive: { key: 'overdrive', name: '🔥 全力猛攻', cooldown: 28, duration: 5.0 },
-  fortify: { key: 'fortify', name: '🛡️ 緊急鐵壁', cooldown: 24, duration: 0 },
-  breathe: { key: 'breathe', name: '⚡ 戰術調息', cooldown: 24, duration: 0 }
-};
+const MAX_COMBAT_LOGS = 80;
 
 function createEmptyTeamBuffs() {
   return { might: 0, thorns: 0, fortify: 0, focus: 0, haste: 0, empower: 0, resonance: 0, revive: 0 };
@@ -299,18 +299,7 @@ function createRoom(code) {
     return mods;
   });
 
-  // 4. 全隊戰術指令
-  pipeline.registerProvider('team_tactics', (ctx) => {
-    if (ctx.room && ctx.room.overdriveRemaining > 0) {
-      return [
-        { stat: 'cooldownSpeed', op: 'pctAdd', value: 0.35 },
-        { stat: 'staminaCost', op: 'pctAdd', value: 0.20 }
-      ];
-    }
-    return [];
-  });
-
-  // 5. 多武器負荷懲罰（超過 3 把主力武器時，武器體力消耗隨把數急劇上升）
+  // 4. 多武器負荷懲罰（超過 3 把主力武器時，武器體力消耗隨把數急劇上升）
   pipeline.registerProvider('weapon_overload', (ctx) => {
     if (ctx.def && ctx.def.type === 'weapon' && ctx.def.staminaCost > 0 && ctx.room && ctx.room.staminaProfile) {
       const mult = ctx.room.staminaProfile.overloadMultiplier || 1;
@@ -341,7 +330,7 @@ function createRoom(code) {
     return mods;
   });
 
-  // 7. 個人金幣淬鍊強化（僅套用於該玩家自己的裝備，收益遞減並有嚴格上限）
+  // 6. 個人金幣淬鍊強化（純強化效能，無冷卻加速，避免高頻觸發造成卡頓或失衡）
   pipeline.registerProvider('gold_blessing', (ctx) => {
     const ownerId = ctx.item && ctx.item.ownerId;
     if (!ownerId || !ctx.room || !ctx.room.players) return [];
@@ -353,9 +342,6 @@ function createRoom(code) {
       mods.push({ stat: 'damage', op: 'pctAdd', value: b.powerBonus });
       mods.push({ stat: 'shield', op: 'pctAdd', value: b.powerBonus });
       mods.push({ stat: 'heal', op: 'pctAdd', value: b.powerBonus });
-    }
-    if (b.hasteBonus > 0) {
-      mods.push({ stat: 'cooldownSpeed', op: 'pctAdd', value: b.hasteBonus });
     }
     return mods;
   });
@@ -375,8 +361,7 @@ function createRoom(code) {
     elapsedTime: 0,
     dotTimer: 0,
     decayTimer: 0,
-    overdriveRemaining: 0,
-    tacticCooldowns: { overdrive: 0, fortify: 0, breathe: 0 },
+    shopAutoRefreshTimer: SHOP_AUTO_REFRESH_SEC,
     teamBuffs: createEmptyTeamBuffs(),
     bossDebuffs: createEmptyBossDebuffs(),
     team: {
@@ -389,7 +374,17 @@ function createRoom(code) {
     },
     staminaProfile: null,
     boss: buildBossForStage(1),
-    metrics: { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] },
+    metrics: {
+      totalDamage: 0,
+      totalHeal: 0,
+      totalShield: 0,
+      recentLog: [],
+      playerRecentLog: [],
+      playerTotals: new Map()
+    },
+    combatLogSeq: 1,
+    combatLogs: [],
+    pendingCombatLogs: [],
     pendingEvents: [],
     chatHistory: [],
     chatLimiter: createChatRateLimiter()
@@ -410,6 +405,46 @@ function broadcastChatMessage(room, chatMessage) {
       p.ws.send(serialized);
     }
   }
+}
+
+function pushCombatLog(room, entry) {
+  if (!room || !entry) return;
+  const item = {
+    id: room.combatLogSeq++,
+    t: Number((room.elapsedTime || 0).toFixed(1)),
+    ...entry
+  };
+  room.combatLogs.push(item);
+  if (room.combatLogs.length > MAX_COMBAT_LOGS) {
+    room.combatLogs.splice(0, room.combatLogs.length - MAX_COMBAT_LOGS);
+  }
+  room.pendingCombatLogs.push(item);
+  if (room.pendingCombatLogs.length > 40) {
+    room.pendingCombatLogs.splice(0, room.pendingCombatLogs.length - 40);
+  }
+}
+
+function recordPlayerMetric(room, playerId, playerName, classId, dmg, heal, shield) {
+  if (!room || !playerId) return;
+  if (dmg > 0 || heal > 0 || shield > 0) {
+    room.metrics.playerRecentLog.push({
+      t: room.elapsedTime,
+      playerId,
+      dmg: dmg || 0,
+      heal: heal || 0,
+      shield: shield || 0
+    });
+  }
+  let rec = room.metrics.playerTotals.get(playerId);
+  if (!rec) {
+    rec = { id: playerId, name: playerName || '隊友', classId: classId || CLASS_IDS[0], totalDamage: 0, totalHeal: 0, totalShield: 0 };
+    room.metrics.playerTotals.set(playerId, rec);
+  }
+  if (playerName) rec.name = playerName;
+  if (classId) rec.classId = classId;
+  rec.totalDamage += dmg || 0;
+  rec.totalHeal += heal || 0;
+  rec.totalShield += shield || 0;
 }
 
 function grantChaosDust(room, amount, reason = '') {
@@ -479,8 +514,7 @@ function startBattle(room, stageNum = room.selectedStage) {
   room.elapsedTime = 0;
   room.dotTimer = 0;
   room.decayTimer = 0;
-  room.overdriveRemaining = 0;
-  room.tacticCooldowns = { overdrive: 0, fortify: 0, breathe: 0 };
+  room.shopAutoRefreshTimer = SHOP_AUTO_REFRESH_SEC;
   room.teamBuffs = createEmptyTeamBuffs();
   room.bossDebuffs = createEmptyBossDebuffs();
   const protection = computeStageEntryProtection(cfg.attackDamage, 0);
@@ -495,7 +529,16 @@ function startBattle(room, stageNum = room.selectedStage) {
   room.boss = buildBossForStage(cfg.stage);
   room.boss.attackTimer = -protection.graceSec;
   refreshStaminaProfile(room);
-  room.metrics = { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] };
+  room.metrics = {
+    totalDamage: 0,
+    totalHeal: 0,
+    totalShield: 0,
+    recentLog: [],
+    playerRecentLog: [],
+    playerTotals: new Map()
+  };
+  room.combatLogs = [];
+  room.pendingCombatLogs = [];
   const startGold = getPersonalStartGold(cfg.stage);
   const endlessTag = cfg.isEndless ? `（無盡循環 ×${cfg.scaleMultiplier.toFixed(2)}）` : '';
   const bossTitle = cfg.isEndless ? cfg.name : `【${cfg.name}】`;
@@ -509,6 +552,7 @@ function startBattle(room, stageNum = room.selectedStage) {
     p.upgradeLevel = 0;
     p.goldDamageBuffer = 0;
     p.passiveGoldFrac = 0;
+    p.needsClassPick = false;
     p.shop = rollShopForClass(p.classId, bossHpPct);
     p.stash = [];
     p.triggerCounter = 0;
@@ -533,8 +577,7 @@ function advanceNextStage(room) {
   room.elapsedTime = 0;
   room.dotTimer = 0;
   room.decayTimer = 0;
-  room.overdriveRemaining = 0;
-  room.tacticCooldowns = { overdrive: 0, fortify: 0, breathe: 0 };
+  room.shopAutoRefreshTimer = SHOP_AUTO_REFRESH_SEC;
   room.teamBuffs = createEmptyTeamBuffs();
   room.bossDebuffs = createEmptyBossDebuffs();
   room.team.hp = room.team.maxHp;
@@ -543,6 +586,9 @@ function advanceNextStage(room) {
   room.boss = buildBossForStage(nextNum);
   room.boss.attackTimer = -protection.graceSec;
   room.metrics.recentLog = [];
+  room.metrics.playerRecentLog = [];
+  room.combatLogs = [];
+  room.pendingCombatLogs = [];
 
   for (const it of room.boardItems) {
     const def = ITEM_DEFS[it.key];
@@ -651,19 +697,44 @@ function dealDirectDamageToBoss(room, amount) {
   return amount;
 }
 
-function applyTeamIncomingDamage(room, rawDamage) {
-  // 虛弱狀態降低 Boss 造成的傷害
+function applyTeamIncomingDamage(room, rawDamage, attackLabel = '頭目猛擊') {
+  // 虛弱狀態降低 Boss 造成的傷害；Boss 第 2 階段起附帶破盾倍率
   const weakenMult = Math.max(0.45, 1 - (room.bossDebuffs.weaken || 0) * 0.015);
-  let incoming = Math.max(1, Math.round(rawDamage * weakenMult));
+  const afterWeaken = Math.max(1, Math.round(rawDamage * weakenMult));
+  const shredMult = computeBossShieldShredMultiplier(room.boss.phase);
+
   let blocked = 0;
+  let hpLost = afterWeaken;
   if (room.team.shield > 0) {
-    blocked = Math.min(room.team.shield, incoming);
-    room.team.shield -= blocked;
-    incoming -= blocked;
+    const shieldCostForFull = Math.round(afterWeaken * shredMult);
+    if (room.team.shield >= shieldCostForFull) {
+      blocked = shieldCostForFull;
+      room.team.shield -= shieldCostForFull;
+      hpLost = 0;
+    } else {
+      blocked = room.team.shield;
+      room.team.shield = 0;
+      hpLost = Math.max(1, Math.round((shieldCostForFull - blocked) / shredMult));
+    }
   }
-  if (incoming > 0) {
-    room.team.hp = Math.max(0, room.team.hp - incoming);
+  if (hpLost > 0) {
+    room.team.hp = Math.max(0, room.team.hp - hpLost);
   }
+
+  const fParts = [`原攻 ${rawDamage}`];
+  if (weakenMult < 1) fParts.push(`× 虛弱 ${weakenMult.toFixed(2)} (${afterWeaken})`);
+  if (shredMult > 1 && blocked > 0) fParts.push(`× 階段破盾 ${shredMult.toFixed(2)}`);
+  if (blocked > 0) fParts.push(`− 護盾消耗 ${blocked}`);
+  fParts.push(`＝ 實扣 ${hpLost} HP`);
+  pushCombatLog(room, {
+    kind: 'boss_hit',
+    actor: room.boss.name,
+    itemName: attackLabel,
+    amount: hpLost,
+    blocked,
+    summary: `${attackLabel}：${hpLost > 0 ? `實扣 ${hpLost} HP` : '完全格擋'}${blocked > 0 ? `（護盾 −${blocked}）` : ''}`,
+    formula: fParts.join(' ')
+  });
 
   // 【尖刺反傷】：Boss 攻擊時全隊尖刺立即反彈無視護甲的穿刺傷害
   let thornsReflect = 0;
@@ -671,6 +742,14 @@ function applyTeamIncomingDamage(room, rawDamage) {
     thornsReflect = room.teamBuffs.thorns * 7;
     dealDirectDamageToBoss(room, thornsReflect);
     room.metrics.recentLog.push({ t: room.elapsedTime, dmg: thornsReflect, heal: 0, shield: 0 });
+    pushCombatLog(room, {
+      kind: 'thorns',
+      actor: '全隊尖刺',
+      itemName: '尖刺反傷',
+      amount: thornsReflect,
+      summary: `全隊尖刺反彈 ${thornsReflect} 傷害`,
+      formula: `尖刺 ${room.teamBuffs.thorns} 層 × 7 ＝ ${thornsReflect}`
+    });
     room.pendingEvents.push({
       type: 'thorns_reflect',
       amount: thornsReflect,
@@ -678,7 +757,7 @@ function applyTeamIncomingDamage(room, rawDamage) {
     });
   }
 
-  return { blocked, hpLost: incoming, thornsReflect };
+  return { blocked, hpLost, thornsReflect };
 }
 
 function evaluateEffectiveStaminaCost(room, item, def) {
@@ -958,6 +1037,9 @@ function getLiveMetrics(room) {
   while (room.metrics.recentLog.length > 0 && room.metrics.recentLog[0].t < cutoff) {
     room.metrics.recentLog.shift();
   }
+  while (room.metrics.playerRecentLog.length > 0 && room.metrics.playerRecentLog[0].t < cutoff) {
+    room.metrics.playerRecentLog.shift();
+  }
   const windowSec = Math.max(1.0, Math.min(5.0, room.elapsedTime));
   let dmg = 0, heal = 0, shield = 0;
   for (const entry of room.metrics.recentLog) {
@@ -965,13 +1047,37 @@ function getLiveMetrics(room) {
     heal += entry.heal;
     shield += entry.shield;
   }
+
+  const recentByPlayer = new Map();
+  for (const entry of room.metrics.playerRecentLog) {
+    recentByPlayer.set(entry.playerId, (recentByPlayer.get(entry.playerId) || 0) + entry.dmg);
+  }
+
+  const totalAll = Math.max(1, room.metrics.totalDamage);
+  const byPlayer = [];
+  for (const p of room.players.values()) {
+    const recDmg = recentByPlayer.get(p.id) || 0;
+    const tot = room.metrics.playerTotals.get(p.id);
+    const pTotalDmg = tot ? Math.round(tot.totalDamage) : 0;
+    byPlayer.push({
+      id: p.id,
+      name: p.name,
+      classId: p.classId,
+      dps: Number((recDmg / windowSec).toFixed(1)),
+      totalDamage: pTotalDmg,
+      sharePct: room.metrics.totalDamage > 0 ? Math.min(100, Math.round((pTotalDmg / totalAll) * 100)) : 0
+    });
+  }
+  byPlayer.sort((a, b) => (b.dps - a.dps) || (b.totalDamage - a.totalDamage));
+
   return {
     dps: Number((dmg / windowSec).toFixed(1)),
     hps: Number((heal / windowSec).toFixed(1)),
     sps: Number((shield / windowSec).toFixed(1)),
     totalDamage: Math.round(room.metrics.totalDamage),
     totalHeal: Math.round(room.metrics.totalHeal),
-    totalShield: Math.round(room.metrics.totalShield)
+    totalShield: Math.round(room.metrics.totalShield),
+    byPlayer
   };
 }
 
@@ -982,7 +1088,7 @@ function tickRoom(room) {
     const stageCfg = resolveStageConfig(room.boss.stage);
     room.elapsedTime += DT;
 
-    // 1. 每位玩家獨立被動低保金幣與戰術指令冷卻
+    // 1. 每位玩家獨立被動低保金幣 & 商店 15 秒免費自動刷新
     for (const p of room.players.values()) {
       p.passiveGoldFrac = (p.passiveGoldFrac || 0) + PERSONAL_GOLD_CONFIG.basePassivePerSec * DT;
       if (p.passiveGoldFrac >= 1.0) {
@@ -991,13 +1097,15 @@ function tickRoom(room) {
         p.gold += gain;
       }
     }
-    if (room.overdriveRemaining > 0) {
-      room.overdriveRemaining = Math.max(0, room.overdriveRemaining - DT);
-    }
-    for (const k of Object.keys(room.tacticCooldowns)) {
-      if (room.tacticCooldowns[k] > 0) {
-        room.tacticCooldowns[k] = Math.max(0, room.tacticCooldowns[k] - DT);
+
+    room.shopAutoRefreshTimer -= DT;
+    if (room.shopAutoRefreshTimer <= 0) {
+      room.shopAutoRefreshTimer = SHOP_AUTO_REFRESH_SEC;
+      const bossHpPctNow = getBossHpPercent(room);
+      for (const p of room.players.values()) {
+        p.shop = rollShopForClass(p.classId, bossHpPctNow);
       }
+      room.pendingEvents.push({ type: 'shop_auto_refresh', text: '🔄 個人商店已自動免費刷新！' });
     }
 
     // 2. 每 1.0 秒結算 Boss 持續傷害（流血、腐化、熾灼）與全隊【回生】+【血蝕反應】
@@ -1009,6 +1117,18 @@ function tickRoom(room) {
       if (dotDmg > 0) {
         dealDirectDamageToBoss(room, dotDmg);
         room.metrics.recentLog.push({ t: room.elapsedTime, dmg: dotDmg, heal: 0, shield: 0 });
+        const dotParts = [];
+        if (bd.bleed > 0) dotParts.push(`流血 ${bd.bleed}×4`);
+        if (bd.corrupt > 0) dotParts.push(`腐化 ${bd.corrupt}×4`);
+        if (bd.scorch > 0) dotParts.push(`熾灼 ${bd.scorch}×4`);
+        pushCombatLog(room, {
+          kind: 'dot',
+          actor: '持續異常',
+          itemName: '異常結算',
+          amount: dotDmg,
+          summary: `異常狀態造成 ${dotDmg} 持續傷害`,
+          formula: `${dotParts.join(' + ')} ＝ ${dotDmg}`
+        });
         room.pendingEvents.push({ type: 'dot_tick', amount: dotDmg });
       }
 
@@ -1027,6 +1147,16 @@ function tickRoom(room) {
           if (erosionDmg > 0) {
             dealDirectDamageToBoss(room, erosionDmg);
             room.metrics.recentLog.push({ t: room.elapsedTime, dmg: erosionDmg, heal: 0, shield: 0 });
+            const corrScale = 1 + Math.min(1.5, bd.corrupt * 0.08);
+            const allyScale = 1 + Math.max(0, div.allyBonus);
+            pushCombatLog(room, {
+              kind: 'coop',
+              actor: '團隊連攜',
+              itemName: '血蝕反應',
+              amount: erosionDmg,
+              summary: `血蝕反應造成 ${erosionDmg} 傷害`,
+              formula: `回生 ${reviveHeal} × 轉化 ${Math.round(ratio * 100)}% × 腐化 ${corrScale.toFixed(2)} × 隊伍共鳴 ${allyScale.toFixed(2)} ＝ ${erosionDmg}`
+            });
             if (room.elapsedTime - room.lastCoopDustTime >= CHAOS_DUST_CONFIG.coopGainCooldownSec) {
               room.lastCoopDustTime = room.elapsedTime;
               grantChaosDust(room, CHAOS_DUST_CONFIG.gainOnCoopReaction, '血蝕反應');
@@ -1046,10 +1176,15 @@ function tickRoom(room) {
       }
     }
 
-    // 3. 每 2.0 秒所有正負面狀態自然衰減 1 層
+    // 3. 每 2.0 秒所有正負面狀態自然衰減 1 層，並適度衰減過高團隊護盾
     room.decayTimer += DT;
     if (room.decayTimer >= 2.0) {
       room.decayTimer -= 2.0;
+
+      const shieldDecay = computeShieldDecay(room.team.shield, room.elapsedTime);
+      if (shieldDecay > 0) {
+        room.team.shield = Math.max(0, room.team.shield - shieldDecay);
+      }
 
       for (const k of Object.keys(room.teamBuffs)) {
         if (room.teamBuffs[k] > 0) room.teamBuffs[k] -= 1;
@@ -1161,14 +1296,23 @@ function tickRoom(room) {
         item.outOfStamina = false;
         item.pantingRemaining = 0;
 
+        const preMight = room.teamBuffs.might || 0;
+        const preEmpower = room.teamBuffs.empower || 0;
+        const preResonance = room.teamBuffs.resonance || 0;
+        const preVulnerable = room.bossDebuffs.vulnerable || 0;
+
         let baseDmg = def.damage > 0 ? room.statPipeline.evaluate('damage', def.damage, ctx) : 0;
-        let shd = def.shield > 0 ? Math.round(room.statPipeline.evaluate('shield', def.shield, ctx)) : 0;
+        let shd = def.shield > 0
+          ? Math.max(1, Math.round(room.statPipeline.evaluate('shield', def.shield, ctx) * COMBAT_BALANCE_CONFIG.shieldGainMultiplier))
+          : 0;
         let heal = def.heal > 0 ? Math.round(room.statPipeline.evaluate('heal', def.heal, ctx)) : 0;
         let stamGain = def.staminaGain > 0 ? Math.round(room.statPipeline.evaluate('staminaGain', def.staminaGain, ctx)) : 0;
 
         // 魔導器受【魔力共鳴】加成（每層 +3 奧術傷害）
-        if (def.type === 'relic' && (room.teamBuffs.resonance || 0) > 0 && baseDmg > 0) {
-          baseDmg += room.teamBuffs.resonance * 3;
+        let resonanceBonus = 0;
+        if (def.type === 'relic' && preResonance > 0 && baseDmg > 0) {
+          resonanceBonus = preResonance * 3;
+          baseDmg += resonanceBonus;
         }
 
         // 施加道具內建正負面狀態與混沌突變附加效果
@@ -1183,17 +1327,22 @@ function tickRoom(room) {
         }
 
         // 處理道具專屬連動（共鳴增幅 / 引爆消耗 / 護盾引爆 / 條件追加）
+        let comboScaleBonus = 0;
         let comboBurstDmg = 0;
         let isComboStrike = false;
         if (def.combo) {
           const c = def.combo;
           if (c.scaleDmgByDebuff) {
             const st = room.bossDebuffs[c.scaleDmgByDebuff.id] || 0;
-            baseDmg += st * c.scaleDmgByDebuff.perStack;
+            const add = st * c.scaleDmgByDebuff.perStack;
+            baseDmg += add;
+            comboScaleBonus += add;
           }
           if (c.scaleDmgByBuff) {
             const st = room.teamBuffs[c.scaleDmgByBuff.id] || 0;
-            baseDmg += st * c.scaleDmgByBuff.perStack;
+            const add = st * c.scaleDmgByBuff.perStack;
+            baseDmg += add;
+            comboScaleBonus += add;
           }
           if (c.consumeDebuff) {
             const cur = room.bossDebuffs[c.consumeDebuff.id] || 0;
@@ -1227,9 +1376,12 @@ function tickRoom(room) {
           if (c.ifDebuffAtLeast) {
             const cond = c.ifDebuffAtLeast;
             if ((room.bossDebuffs[cond.id] || 0) >= cond.stacks) {
-              if (cond.bonusDmg) baseDmg += cond.bonusDmg;
+              if (cond.bonusDmg) {
+                baseDmg += cond.bonusDmg;
+                comboScaleBonus += cond.bonusDmg;
+              }
               if (cond.bonusHeal) heal += cond.bonusHeal;
-              if (cond.bonusShield) shd += cond.bonusShield;
+              if (cond.bonusShield) shd += Math.max(1, Math.round(cond.bonusShield * COMBAT_BALANCE_CONFIG.shieldGainMultiplier));
               if (cond.addBuff) addTeamBuff(room, cond.addBuff.id, cond.addBuff.stacks);
               if (cond.addDebuff) addBossDebuff(room, cond.addDebuff.id, cond.addDebuff.stacks);
             }
@@ -1237,9 +1389,12 @@ function tickRoom(room) {
           if (c.ifBuffAtLeast) {
             const cond = c.ifBuffAtLeast;
             if ((room.teamBuffs[cond.id] || 0) >= cond.stacks) {
-              if (cond.bonusDmg) baseDmg += cond.bonusDmg;
+              if (cond.bonusDmg) {
+                baseDmg += cond.bonusDmg;
+                comboScaleBonus += cond.bonusDmg;
+              }
               if (cond.bonusHeal) heal += cond.bonusHeal;
-              if (cond.bonusShield) shd += cond.bonusShield;
+              if (cond.bonusShield) shd += Math.max(1, Math.round(cond.bonusShield * COMBAT_BALANCE_CONFIG.shieldGainMultiplier));
               if (cond.addBuff) addTeamBuff(room, cond.addBuff.id, cond.addBuff.stacks);
               if (cond.addDebuff) addBossDebuff(room, cond.addDebuff.id, cond.addDebuff.stacks);
             }
@@ -1254,6 +1409,7 @@ function tickRoom(room) {
 
         // 暴擊與【暴擊連擊】判定（每層專注 +3% 暴擊率，暴擊 1.65 倍）
         let isCrit = false;
+        const preCoopBurst = comboBurstDmg;
         let totalRawDmg = Math.round(baseDmg) + comboBurstDmg;
         if (totalRawDmg > 0) {
           const critChance = Math.min(0.85, (room.teamBuffs.focus || 0) * 0.03);
@@ -1275,17 +1431,20 @@ function tickRoom(room) {
         let dmg = totalRawDmg > 0 ? Math.max(1, totalRawDmg - stageCfg.armorFlat) + markBonus : 0;
 
         // 【團隊連攜】效果結算
+        let coopBonusDmg = 0;
         if (def.coopSynergy) {
           const coopRes = resolveCoopSynergy(room, item, def, heal);
           if (coopRes.dmg > 0) {
             dmg += coopRes.dmg;
+            coopBonusDmg = coopRes.dmg;
             comboBurstDmg += coopRes.dmg;
           }
           if (coopRes.heal > 0) heal += coopRes.heal;
           if (coopRes.shield > 0) {
-            shd += coopRes.shield;
-            room.team.shield += coopRes.shield;
-            room.metrics.totalShield += coopRes.shield;
+            const adjCoopShd = Math.max(1, Math.round(coopRes.shield * COMBAT_BALANCE_CONFIG.shieldGainMultiplier));
+            shd += adjCoopShd;
+            room.team.shield += adjCoopShd;
+            room.metrics.totalShield += adjCoopShd;
           }
           if (coopRes.stamGain > 0) stamGain += coopRes.stamGain;
         }
@@ -1307,9 +1466,10 @@ function tickRoom(room) {
           if (bonus) {
             heal += bonus.heal || 0;
             if (bonus.shield > 0) {
-              shd += bonus.shield;
-              room.team.shield += bonus.shield;
-              room.metrics.totalShield += bonus.shield;
+              const adjBonusShd = Math.max(1, Math.round(bonus.shield * COMBAT_BALANCE_CONFIG.shieldGainMultiplier));
+              shd += adjBonusShd;
+              room.team.shield += adjBonusShd;
+              room.metrics.totalShield += adjBonusShd;
             }
             stamGain += bonus.stamGain || 0;
             if (bonus.addBuff) addTeamBuff(room, bonus.addBuff.id, bonus.addBuff.stacks);
@@ -1328,6 +1488,52 @@ function tickRoom(room) {
         }
 
         room.metrics.recentLog.push({ t: room.elapsedTime, dmg, heal, shield: shd });
+        recordPlayerMetric(room, item.ownerId, item.ownerName, item.ownerClassId, dmg, heal, shd);
+
+        if (dmg > 0) {
+          let classPct = 0;
+          if (clsDef && typeof clsDef.passiveMods === 'function') {
+            for (const m of clsDef.passiveMods(ctx)) {
+              if (m && m.stat === 'damage' && m.op === 'pctAdd') classPct += Math.round(m.value * 100);
+            }
+          }
+          const upgradePct = ownerPlayer ? getGoldUpgradeBonus(ownerPlayer.upgradeLevel || 0).powerPct : 0;
+          const empowerPct = (def.type === 'weapon' || def.type === 'relic') ? preEmpower * 4 : 0;
+          const vulnerablePct = Math.round(preVulnerable * 2.5);
+          const formula = buildDamageFormulaBreakdown({
+            baseDamage: def.damage || 0,
+            adjDamage: item.adjSummary ? item.adjSummary.bonusDamage : 0,
+            mightBonus: def.damage > 0 ? preMight * 2 : 0,
+            resonanceBonus,
+            comboScaleBonus,
+            classPct,
+            upgradePct,
+            empowerPct,
+            vulnerablePct,
+            mutationMult: item.mutation ? item.mutation.powerMult : 1,
+            comboBurst: preCoopBurst,
+            isCrit,
+            isComboStrike,
+            armorFlat: stageCfg.armorFlat,
+            markBonus,
+            coopBonus: coopBonusDmg,
+            finalDamage: dmg
+          });
+          const tag = isComboStrike ? '💥 暴擊連擊' : isCrit ? '⚡ 暴擊' : coopBonusDmg > 0 ? '✨ 連攜' : '';
+          pushCombatLog(room, {
+            kind: isCrit ? 'crit' : (coopBonusDmg > 0 || preCoopBurst > 0 ? 'burst' : 'hit'),
+            playerId: item.ownerId,
+            actor: item.ownerName,
+            classId: item.ownerClassId,
+            itemName: def.name,
+            amount: dmg,
+            isCrit,
+            isComboStrike,
+            summary: `${item.ownerName} 的【${def.name}】${tag ? ` ${tag}` : ''} 造成 ${dmg} 傷害`,
+            formula
+          });
+        }
+
         room.pendingEvents.push({
           type: 'trigger',
           itemId: item.id,
@@ -1388,7 +1594,7 @@ function tickRoom(room) {
           if (room.boss.charging.remaining <= 0) {
             const bigDmg = room.boss.charging.bigDamage;
             room.boss.charging = null;
-            const res = applyTeamIncomingDamage(room, bigDmg);
+            const res = applyTeamIncomingDamage(room, bigDmg, `${room.boss.name} 毀滅重擊`);
             room.pendingEvents.push({
               type: 'boss_attack',
               label: `${room.boss.name} 毀滅重擊`,
@@ -1404,7 +1610,7 @@ function tickRoom(room) {
         room.boss.attackTimer += DT;
         if (room.boss.attackTimer >= room.boss.attackInterval) {
           room.boss.attackTimer -= room.boss.attackInterval;
-          const res = applyTeamIncomingDamage(room, room.boss.attackDamage);
+          const res = applyTeamIncomingDamage(room, room.boss.attackDamage, `${room.boss.name} 猛擊`);
           room.pendingEvents.push({
             type: 'boss_attack',
             label: `${room.boss.name} 猛擊`,
@@ -1440,6 +1646,7 @@ function tickRoom(room) {
     paused: room.paused,
     pausedBy: room.pausedBy,
     elapsedTime: Number(room.elapsedTime.toFixed(1)),
+    shopAutoRefreshIn: Number(Math.max(0, room.shopAutoRefreshTimer).toFixed(1)),
     chaosDust: room.chaosDust,
     chaosDustMax: CHAOS_DUST_CONFIG.max,
     rouletteCost: CHAOS_DUST_CONFIG.rouletteCost,
@@ -1448,12 +1655,6 @@ function tickRoom(room) {
     metrics: getLiveMetrics(room),
     teamBuffs: { ...room.teamBuffs },
     bossDebuffs: { ...room.bossDebuffs },
-    overdriveRemaining: Number(room.overdriveRemaining.toFixed(1)),
-    tacticCooldowns: {
-      overdrive: Number(room.tacticCooldowns.overdrive.toFixed(1)),
-      fortify: Number(room.tacticCooldowns.fortify.toFixed(1)),
-      breathe: Number(room.tacticCooldowns.breathe.toFixed(1))
-    },
     team: {
       hp: Math.round(room.team.hp),
       maxHp: room.team.maxHp,
@@ -1519,7 +1720,8 @@ function tickRoom(room) {
       adjSummary: it.adjSummary || { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
     })),
     links: room.links,
-    events: room.pendingEvents
+    events: room.pendingEvents,
+    combatLogs: room.pendingCombatLogs
   };
 
   for (const player of room.players.values()) {
@@ -1532,6 +1734,7 @@ function tickRoom(room) {
             id: player.id,
             name: player.name,
             classId: player.classId,
+            needsClassPick: Boolean(player.needsClassPick),
             gold: player.gold,
             upgradeLevel: player.upgradeLevel || 0,
             goldUpgrade: getGoldUpgradeBonus(player.upgradeLevel || 0),
@@ -1544,6 +1747,7 @@ function tickRoom(room) {
   }
 
   room.pendingEvents = [];
+  room.pendingCombatLogs = [];
 }
 
 const app = express();
@@ -1590,13 +1794,16 @@ wss.on('connection', (ws) => {
         return;
       }
 
+      const joinedMidGame = room.status === 'playing';
       const defaultClass = CLASS_IDS[room.players.size % CLASS_IDS.length];
+      const activeStage = room.boss ? room.boss.stage : room.selectedStage;
       const player = {
         id: genId(),
         name: nickname,
         classId: defaultClass,
+        needsClassPick: joinedMidGame,
         ws,
-        gold: getPersonalStartGold(room.selectedStage),
+        gold: getPersonalStartGold(activeStage),
         upgradeLevel: 0,
         goldDamageBuffer: 0,
         passiveGoldFrac: 0,
@@ -1614,8 +1821,10 @@ wss.on('connection', (ws) => {
           type: 'joined',
           playerId: player.id,
           roomCode: room.code,
+          needsClassPick: joinedMidGame,
           grid: { cols: GRID_COLS, rows: GRID_ROWS },
-          chatHistory: room.chatHistory
+          chatHistory: room.chatHistory,
+          combatLogs: room.combatLogs
         })
       );
 
@@ -1633,9 +1842,39 @@ wss.on('connection', (ws) => {
     if (msg.type === 'select_class') {
       if (CLASSES[msg.classId]) {
         currentPlayer.classId = msg.classId;
-        if (currentRoom.status === 'lobby') {
-          currentPlayer.shop = rollShopForClass(msg.classId, getBossHpPercent(currentRoom));
+        currentPlayer.needsClassPick = false;
+        currentPlayer.shop = rollShopForClass(msg.classId, getBossHpPercent(currentRoom));
+        const tot = currentRoom.metrics.playerTotals.get(currentPlayer.id);
+        if (tot) tot.classId = msg.classId;
+        if (currentRoom.status === 'playing' && ws.readyState === WebSocket.OPEN) {
+          const cls = CLASSES[msg.classId];
+          ws.send(JSON.stringify({
+            type: 'toast',
+            text: `🎭 已選擇職業【${cls.icon} ${cls.name}】並刷新個人商店（不影響隊友戰局）`
+          }));
         }
+      }
+      return;
+    }
+
+    if (msg.type === 'leave_room') {
+      const leftName = currentPlayer.name;
+      currentRoom.players.delete(currentPlayer.id);
+      currentRoom.chatLimiter.reset(currentPlayer.id);
+      if (currentRoom.players.size === 0) {
+        rooms.delete(currentRoom.code);
+      } else {
+        broadcastChatMessage(currentRoom, {
+          id: genId(),
+          system: true,
+          text: `${leftName} 離開了房間`,
+          ts: Date.now()
+        });
+      }
+      currentRoom = null;
+      currentPlayer = null;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'left_room' }));
       }
       return;
     }
@@ -1666,6 +1905,10 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'back_to_lobby') {
+      if (currentRoom.status === 'playing' && currentRoom.players.size > 1) {
+        sendError('戰鬥進行中不可強制全房重開！若要退出請點「🚪 離開」，或點「🎭 職業」切換職業。');
+        return;
+      }
       currentRoom.status = 'lobby';
       currentRoom.paused = false;
       currentRoom.boardItems = [];
@@ -1710,37 +1953,6 @@ wss.on('connection', (ws) => {
     if (currentRoom.status !== 'playing') return;
 
     switch (msg.type) {
-      case 'use_tactic': {
-        if (currentRoom.paused) return sendError('戰鬥暫停中，恢復戰鬥後才能施放戰術指令');
-        const key = msg.tactic;
-        const tDef = TACTICS_DEFS[key];
-        if (!tDef) return;
-        if (currentRoom.tacticCooldowns[key] > 0) {
-          return sendError(`${tDef.name} 冷卻中（剩餘 ${currentRoom.tacticCooldowns[key].toFixed(1)}s）`);
-        }
-        currentRoom.tacticCooldowns[key] = tDef.cooldown;
-        if (key === 'overdrive') {
-          currentRoom.overdriveRemaining = tDef.duration;
-          addTeamBuff(currentRoom, 'haste', 3);
-          currentRoom.pendingEvents.push({ type: 'toast', text: `${currentPlayer.name} 發動「🔥 全力猛攻」！冷卻加速 +35% 並獲得 3 層迅捷！` });
-        } else if (key === 'fortify') {
-          currentRoom.team.shield += 38;
-          currentRoom.metrics.totalShield += 38;
-          addTeamBuff(currentRoom, 'fortify', 3);
-          addTeamBuff(currentRoom, 'thorns', 2);
-          currentRoom.pendingEvents.push({ type: 'toast', text: `${currentPlayer.name} 發動「🛡️ 緊急鐵壁」！獲得 +38 護盾、3 層堅壁與 2 層尖刺！` });
-        } else if (key === 'breathe') {
-          currentRoom.team.stamina = Math.min(currentRoom.team.maxStamina, currentRoom.team.stamina + 38);
-          for (const it of currentRoom.boardItems) {
-            it.pantingRemaining = 0;
-            it.outOfStamina = false;
-          }
-          addTeamBuff(currentRoom, 'focus', 3);
-          currentRoom.pendingEvents.push({ type: 'toast', text: `${currentPlayer.name} 發動「⚡ 戰術調息」！恢復 +38 體力、解除喘氣並獲得 3 層專注！` });
-        }
-        break;
-      }
-
       case 'chaos_roulette': {
         if (currentRoom.chaosDust < CHAOS_DUST_CONFIG.rouletteCost) {
           return sendError(`混沌星塵不足（需要 ${CHAOS_DUST_CONFIG.rouletteCost} 顆，目前 ${currentRoom.chaosDust} 顆）！`);
@@ -1798,7 +2010,7 @@ wss.on('connection', (ws) => {
         const curLvl = currentPlayer.upgradeLevel || 0;
         const curInfo = getGoldUpgradeBonus(curLvl);
         if (curInfo.isCapped) {
-          return sendError(`個人淬鍊已達上限（+${curInfo.powerPct}% 效能 / +${curInfo.hastePct}% 攻速）！`);
+          return sendError(`個人淬鍊已達上限（+${curInfo.powerPct}% 效能）！`);
         }
         const cost = curInfo.nextCost;
         if (currentPlayer.gold < cost) {

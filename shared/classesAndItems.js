@@ -61,73 +61,73 @@
     1: {
       stage: 1, name: '熔岩鍛造巨像', title: '重裝鋼鐵守衛', themeColor: '#f97316',
       startGold: 36, clearBonusGold: 28,
-      hp: 6500, attackDamage: 24, attackInterval: 3.2, phaseInterval: 25, phaseAtkStep: 14,
+      hp: 6500, attackDamage: 30, attackInterval: 3.0, phaseInterval: 24, phaseAtkStep: 18,
       armorFlat: 2, regenPer3s: 0, staminaDrainInterval: 0, staminaDrainAmount: 0,
       cleanseInterval: 20.0, cleanseRatio: 0.50,
-      chargeInterval: 20.0, chargeDuration: 6.0, chargeBaseNeeded: 140, chargePhaseStep: 50, chargeBigDamage: 65,
-      traitDesc: '【重裝熔甲】減傷 2 點；每 20 秒施放「覇體淨化」清除 50% 負面層數。'
+      chargeInterval: 20.0, chargeDuration: 6.0, chargeBaseNeeded: 140, chargePhaseStep: 50, chargeBigDamage: 80,
+      traitDesc: '【重裝熔甲】減傷 2 點；第 2 階段起附帶破盾穿透；每 20 秒施放「覇體淨化」清除 50% 負面層數。'
     },
     2: {
       stage: 2, name: '蒼雷暴風獅王', title: '疾電荒野霸主', themeColor: '#38bdf8',
       startGold: 75, clearBonusGold: 45,
-      hp: 17500, attackDamage: 36, attackInterval: 2.6, phaseInterval: 25, phaseAtkStep: 18,
+      hp: 17500, attackDamage: 45, attackInterval: 2.5, phaseInterval: 24, phaseAtkStep: 23,
       armorFlat: 3, regenPer3s: 0, staminaDrainInterval: 12.0, staminaDrainAmount: 18,
       cleanseInterval: 18.0, cleanseRatio: 0.60,
-      chargeInterval: 18.0, chargeDuration: 5.5, chargeBaseNeeded: 280, chargePhaseStep: 75, chargeBigDamage: 95,
+      chargeInterval: 18.0, chargeDuration: 5.5, chargeBaseNeeded: 280, chargePhaseStep: 75, chargeBigDamage: 118,
       traitDesc: '【雷霆威壓】減傷 3 點；每 12 秒抽 18 體力；每 18 秒淨化 60% 負面層數。'
     },
     3: {
       stage: 3, name: '熾焰太陽鳳凰', title: '永燃烈陽神鳥', themeColor: '#ef4444',
       startGold: 130, clearBonusGold: 65,
-      hp: 40000, attackDamage: 52, attackInterval: 2.3, phaseInterval: 25, phaseAtkStep: 24,
+      hp: 40000, attackDamage: 64, attackInterval: 2.2, phaseInterval: 23, phaseAtkStep: 30,
       armorFlat: 4, regenPer3s: 65, staminaDrainInterval: 0, staminaDrainAmount: 0,
       cleanseInterval: 16.0, cleanseRatio: 0.65,
-      chargeInterval: 17.0, chargeDuration: 5.5, chargeBaseNeeded: 520, chargePhaseStep: 120, chargeBigDamage: 145,
+      chargeInterval: 17.0, chargeDuration: 5.5, chargeBaseNeeded: 520, chargePhaseStep: 120, chargeBigDamage: 175,
       traitDesc: '【不滅日冕】減傷 4 點；每 3 秒回血 65（腐化可減半）；每 16 秒淨化 65% 負面。'
     },
     4: {
       stage: 4, name: '星穹終焉龍皇', title: '滅世機械古龍', themeColor: '#a855f7',
       startGold: 190, clearBonusGold: 100,
-      hp: 95000, attackDamage: 78, attackInterval: 2.0, phaseInterval: 25, phaseAtkStep: 32,
+      hp: 95000, attackDamage: 96, attackInterval: 1.95, phaseInterval: 23, phaseAtkStep: 40,
       armorFlat: 6, regenPer3s: 110, staminaDrainInterval: 10.0, staminaDrainAmount: 25,
       cleanseInterval: 15.0, cleanseRatio: 0.70,
-      chargeInterval: 15.0, chargeDuration: 5.0, chargeBaseNeeded: 950, chargePhaseStep: 200, chargeBigDamage: 220,
+      chargeInterval: 15.0, chargeDuration: 5.0, chargeBaseNeeded: 950, chargePhaseStep: 200, chargeBigDamage: 265,
       traitDesc: '【覇皇領域】減傷 6 點＋每 3 秒回血 110＋每 10 秒抽 25 體力＋每 15 秒淨化 70% 負面！'
     },
     5: {
       stage: 5, name: '極霜冰晶女皇', title: '絕對零度霜后', themeColor: '#06b6d4',
       startGold: 220, clearBonusGold: 120,
-      hp: 155000, attackDamage: 96, attackInterval: 2.0, phaseInterval: 24, phaseAtkStep: 38,
+      hp: 155000, attackDamage: 118, attackInterval: 1.9, phaseInterval: 22, phaseAtkStep: 48,
       armorFlat: 8, regenPer3s: 0, staminaDrainInterval: 9.5, staminaDrainAmount: 30,
       cleanseInterval: 14.0, cleanseRatio: 0.72,
-      chargeInterval: 14.5, chargeDuration: 5.0, chargeBaseNeeded: 1350, chargePhaseStep: 260, chargeBigDamage: 275,
+      chargeInterval: 14.5, chargeDuration: 5.0, chargeBaseNeeded: 1350, chargePhaseStep: 260, chargeBigDamage: 335,
       traitDesc: '【極寒霜鎧】高減傷 8 點＋每 9.5 秒極寒抽體 30＋每 14 秒淨化 72% 負面！'
     },
     6: {
       stage: 6, name: '深淵噬魂魔君', title: '暗界冥火暴君', themeColor: '#ec4899',
       startGold: 250, clearBonusGold: 140,
-      hp: 240000, attackDamage: 118, attackInterval: 1.9, phaseInterval: 24, phaseAtkStep: 46,
+      hp: 240000, attackDamage: 144, attackInterval: 1.85, phaseInterval: 22, phaseAtkStep: 58,
       armorFlat: 10, regenPer3s: 210, staminaDrainInterval: 10.0, staminaDrainAmount: 26,
       cleanseInterval: 13.5, cleanseRatio: 0.74,
-      chargeInterval: 14.0, chargeDuration: 4.8, chargeBaseNeeded: 1850, chargePhaseStep: 340, chargeBigDamage: 340,
+      chargeInterval: 14.0, chargeDuration: 4.8, chargeBaseNeeded: 1850, chargePhaseStep: 340, chargeBigDamage: 415,
       traitDesc: '【深淵噬生】減傷 10 點＋每 3 秒噬魂回血 210（腐化減半）＋抽體 26＋每 13.5 秒淨化 74%！'
     },
     7: {
       stage: 7, name: '緋月蒼穹吸血姬', title: '紅月血族真祖', themeColor: '#f43f5e',
       startGold: 290, clearBonusGold: 165,
-      hp: 360000, attackDamage: 142, attackInterval: 1.75, phaseInterval: 23, phaseAtkStep: 56,
+      hp: 360000, attackDamage: 174, attackInterval: 1.7, phaseInterval: 21, phaseAtkStep: 70,
       armorFlat: 12, regenPer3s: 290, staminaDrainInterval: 9.0, staminaDrainAmount: 32,
       cleanseInterval: 13.0, cleanseRatio: 0.76,
-      chargeInterval: 13.5, chargeDuration: 4.6, chargeBaseNeeded: 2500, chargePhaseStep: 440, chargeBigDamage: 415,
-      traitDesc: '【緋月血宴】超高速 1.75s 連擊＋減傷 12＋每 3 秒回血 290＋每 9 秒抽體 32＋每 13 秒淨化 76%！'
+      chargeInterval: 13.5, chargeDuration: 4.6, chargeBaseNeeded: 2500, chargePhaseStep: 440, chargeBigDamage: 505,
+      traitDesc: '【緋月血宴】超高速 1.7s 連擊＋減傷 12＋每 3 秒回血 290＋每 9 秒抽體 32＋每 13 秒淨化 76%！'
     },
     8: {
       stage: 8, name: '虛空創世神機', title: '天穹星律聖機', themeColor: '#eab308',
       startGold: 340, clearBonusGold: 200,
-      hp: 520000, attackDamage: 170, attackInterval: 1.65, phaseInterval: 22, phaseAtkStep: 68,
+      hp: 520000, attackDamage: 208, attackInterval: 1.6, phaseInterval: 20, phaseAtkStep: 84,
       armorFlat: 14, regenPer3s: 380, staminaDrainInterval: 8.5, staminaDrainAmount: 36,
       cleanseInterval: 12.0, cleanseRatio: 0.78,
-      chargeInterval: 13.0, chargeDuration: 4.5, chargeBaseNeeded: 3300, chargePhaseStep: 560, chargeBigDamage: 500,
+      chargeInterval: 13.0, chargeDuration: 4.5, chargeBaseNeeded: 3300, chargePhaseStep: 560, chargeBigDamage: 610,
       traitDesc: '【創世終律】減傷 14 點＋每 3 秒修復 380＋每 8.5 秒抽體 36＋每 12 秒淨化 78% 負面！'
     }
   };
