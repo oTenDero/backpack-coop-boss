@@ -57,126 +57,188 @@
     </div>
   </div>
 
-  <!-- 3. 主戰鬥畫面 -->
-  <div id="game-container" class="hidden">
-    <header class="top-hud">
-      <!-- Boss 資訊與負面狀態欄 -->
-      <div class="hud-box boss-box">
-        <div class="boss-main-flex">
-          <canvas id="boss-portrait" class="boss-portrait" width="84" height="84"></canvas>
-          <div class="boss-info-col">
-            <div class="hud-title">
-              <span><span class="stage-tag" id="boss-stage-tag">第1關</span> <span id="boss-name">熔岩鍛造巨像</span></span>
-              <span class="badge phase-badge" id="boss-phase">階段 1</span>
+  <!-- 3. 主戰鬥畫面（包覆於全螢幕震動容器內） -->
+  <div id="screen-shake-root">
+    <div id="game-container" class="hidden">
+      <header class="top-hud">
+        <!-- Boss 資訊與負面狀態欄 -->
+        <div class="hud-box boss-box">
+          <div class="boss-main-flex">
+            <canvas id="boss-portrait" class="boss-portrait" width="84" height="84"></canvas>
+            <div class="boss-info-col">
+              <div class="hud-title">
+                <span><span class="stage-tag" id="boss-stage-tag">第1關</span> <span id="boss-name">熔岩鍛造巨像</span></span>
+                <span class="badge phase-badge" id="boss-phase">階段 1</span>
+              </div>
+              <div class="bar-wrap hp-bar-wrap">
+                <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
+                <span id="boss-hp-text" class="bar-text">6500 / 6500</span>
+              </div>
+              <div class="boss-atk-row">
+                <span>攻: <strong id="boss-atk-dmg">24</strong></span>
+                <div class="mini-bar-wrap"><div id="boss-atk-fill" class="bar-fill atk-fill"></div></div>
+                <span class="cleanse-tag" id="boss-cleanse-timer">✨淨化: 20.0s</span>
+              </div>
+              <!-- Boss 身上的負面狀態堆疊顯示 -->
+              <div id="boss-debuffs-row" class="status-badges-row"></div>
             </div>
-            <div class="bar-wrap hp-bar-wrap">
-              <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
-              <span id="boss-hp-text" class="bar-text">6500 / 6500</span>
+          </div>
+
+          <div id="boss-charge-box" class="boss-charge-box hidden">
+            <div class="charge-header">
+              <span id="boss-charge-label">⚠️ 毀滅蓄力中！</span>
+              <span id="boss-charge-progress">0 / 140</span>
             </div>
-            <div class="boss-atk-row">
-              <span>攻: <strong id="boss-atk-dmg">24</strong></span>
-              <div class="mini-bar-wrap"><div id="boss-atk-fill" class="bar-fill atk-fill"></div></div>
-              <span class="cleanse-tag" id="boss-cleanse-timer">✨淨化: 20.0s</span>
-            </div>
-            <!-- Boss 身上的負面狀態堆疊顯示 -->
-            <div id="boss-debuffs-row" class="status-badges-row"></div>
+            <div class="mini-bar-wrap"><div id="boss-charge-fill" class="bar-fill charge-fill"></div></div>
           </div>
         </div>
 
-        <div id="boss-charge-box" class="boss-charge-box hidden">
-          <div class="charge-header">
-            <span id="boss-charge-label">⚠️ 毀滅蓄力中！</span>
-            <span id="boss-charge-progress">0 / 140</span>
+        <!-- 房間與進度控制 -->
+        <div class="hud-box room-box">
+          <div class="room-meta">
+            <span>房間: <strong id="hud-room-code">-</strong></span>
+            <span>時間: <strong id="hud-time">0.0s</strong></span>
+            <span class="gold-display">💰 <strong id="hud-gold">36</strong></span>
           </div>
-          <div class="mini-bar-wrap"><div id="boss-charge-fill" class="bar-fill charge-fill"></div></div>
+          <div class="players-row" id="hud-players"></div>
+          <div class="room-actions">
+            <button id="btn-next-stage" class="btn-next-stage hidden">🔥 挑戰下一關</button>
+            <button id="btn-pause" class="btn-pause">⏸️ 暫停 (Space)</button>
+            <button id="btn-back-lobby" class="btn-secondary">大廳</button>
+            <button id="btn-restart" class="btn-secondary">重開本關</button>
+          </div>
         </div>
-      </div>
 
-      <!-- 房間與進度控制 -->
-      <div class="hud-box room-box">
-        <div class="room-meta">
-          <span>房間: <strong id="hud-room-code">-</strong></span>
-          <span>時間: <strong id="hud-time">0.0s</strong></span>
-          <span class="gold-display">💰 <strong id="hud-gold">36</strong></span>
+        <!-- 全隊狀態與正面 BUFF 堆疊 -->
+        <div class="hud-box team-box" id="team-hud-box">
+          <div class="hud-title">
+            <span>🛡️ 全隊狀態</span>
+            <span class="shield-badge">護盾: <strong id="team-shield">0</strong></span>
+          </div>
+          <div class="bar-wrap hp-bar-wrap" id="team-hp-bar-wrap">
+            <div id="team-hp-ghost" class="bar-fill team-hp-ghost"></div>
+            <div id="team-hp-fill" class="bar-fill team-hp-fill"></div>
+            <span id="team-hp-text" class="bar-text">HP 320 / 320</span>
+          </div>
+          <div class="bar-wrap stamina-bar-wrap" id="team-stamina-bar-wrap">
+            <div id="team-stamina-fill" class="bar-fill stamina-fill"></div>
+            <span id="team-stamina-text" class="bar-text">體力 60 / 80 (+3.6/s)</span>
+          </div>
+          <!-- 主力武器負荷與體力收支監控 -->
+          <div id="team-stamina-load" class="stamina-load-row">
+            <span id="weapon-load-label" class="weapon-load-tag">主力武器 0 / 3</span>
+            <span id="stamina-balance-label" class="stamina-balance-text">耗 0.0/s ｜ 回 3.6/s</span>
+          </div>
+          <!-- 團隊身上的正面 BUFF 堆疊顯示 -->
+          <div id="team-buffs-row" class="status-badges-row"></div>
         </div>
-        <div class="players-row" id="hud-players"></div>
-        <div class="room-actions">
-          <button id="btn-next-stage" class="btn-next-stage hidden">🔥 挑戰下一關</button>
-          <button id="btn-pause" class="btn-pause">⏸️ 暫停 (Space)</button>
-          <button id="btn-back-lobby" class="btn-secondary">大廳</button>
-          <button id="btn-restart" class="btn-secondary">重開本關</button>
-        </div>
-      </div>
+      </header>
 
-      <!-- 全隊狀態與正面 BUFF 堆疊 -->
-      <div class="hud-box team-box">
-        <div class="hud-title">
-          <span>🛡️ 全隊狀態</span>
-          <span class="shield-badge">護盾: <strong id="team-shield">0</strong></span>
+      <!-- 數據統計與全隊戰術指令 -->
+      <section class="metrics-bar">
+        <div class="metrics-group">
+          <div class="metric-item"><span class="muted">DPS</span><strong id="m-dps" style="color:#fb923c;">0.0</strong></div>
+          <div class="metric-item"><span class="muted">回血/s</span><strong id="m-hps" style="color:#4ade80;">0.0</strong></div>
+          <div class="metric-item"><span class="muted">護盾/s</span><strong id="m-sps" style="color:#60a5fa;">0.0</strong></div>
+          <div class="metric-item"><span class="muted">總傷</span><strong id="m-total-dmg">0</strong></div>
         </div>
-        <div class="bar-wrap hp-bar-wrap">
-          <div id="team-hp-fill" class="bar-fill team-hp-fill"></div>
-          <span id="team-hp-text" class="bar-text">HP 320 / 320</span>
+        <div class="tactics-group">
+          <button id="tac-overdrive" class="btn-tactic" title="5秒內冷卻加速 +35%（耗體+20%）並獲得 3 層迅捷">🔥 全力猛攻</button>
+          <button id="tac-fortify" class="btn-tactic" title="立即獲得 38 護盾與 3 層堅壁">🛡️ 緊急鐵壁</button>
+          <button id="tac-breathe" class="btn-tactic" title="立即恢復 38 體力、解除喘氣並獲得 3 層專注">⚡ 戰術調息</button>
         </div>
-        <div class="bar-wrap stamina-bar-wrap">
-          <div id="team-stamina-fill" class="bar-fill stamina-fill"></div>
-          <span id="team-stamina-text" class="bar-text">體力 100 / 100 (+5/s)</span>
-        </div>
-        <!-- 團隊身上的正面 BUFF 堆疊顯示 -->
-        <div id="team-buffs-row" class="status-badges-row"></div>
-      </div>
-    </header>
-
-    <!-- 數據統計與全隊戰術指令 -->
-    <section class="metrics-bar">
-      <div class="metrics-group">
-        <div class="metric-item"><span class="muted">DPS</span><strong id="m-dps" style="color:#fb923c;">0.0</strong></div>
-        <div class="metric-item"><span class="muted">回血/s</span><strong id="m-hps" style="color:#4ade80;">0.0</strong></div>
-        <div class="metric-item"><span class="muted">護盾/s</span><strong id="m-sps" style="color:#60a5fa;">0.0</strong></div>
-        <div class="metric-item"><span class="muted">總傷</span><strong id="m-total-dmg">0</strong></div>
-      </div>
-      <div class="tactics-group">
-        <button id="tac-overdrive" class="btn-tactic" title="5秒內冷卻加速 +35% 並獲得 3 層迅捷">🔥 全力猛攻</button>
-        <button id="tac-fortify" class="btn-tactic" title="立即獲得 38 護盾與 3 層堅壁">🛡️ 緊急鐵壁</button>
-        <button id="tac-breathe" class="btn-tactic" title="立即恢復 45 體力與 3 層專注">⚡ 戰術調息</button>
-      </div>
-    </section>
-
-    <!-- 中央共用 14x10 背包 -->
-    <main class="board-section">
-      <div class="board-header">
-        <span>🎒 全隊共用大背包（14 × 10）— <strong>暫停時仍可購買商店與調整陣型</strong>｜移動免冷卻｜3 秒後可拔出</span>
-        <span id="toast-msg" class="toast-msg"></span>
-      </div>
-      <div class="canvas-wrapper">
-        <canvas id="board-canvas"></canvas>
-        <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（Space 繼續）</div>
-      </div>
-    </main>
-
-    <!-- 下方個人商店（4格）與暫存區 -->
-    <footer class="bottom-panel">
-      <section class="panel-card shop-panel">
-        <div class="panel-header">
-          <h3>🛒 個人商店（<span id="my-class-badge">-</span>）</h3>
-          <button id="btn-refresh" class="btn-gold">刷新商店 (2💰)</button>
-        </div>
-        <div id="shop-list" class="item-slots"></div>
       </section>
 
-      <section class="panel-card stash-panel" id="stash-dropzone">
-        <div class="panel-header">
-          <h3>📦 個人暫存區（拖入背包 / 拖回拔出 / 右鍵半價賣出）</h3>
-          <span id="stash-count" class="muted">0 / 12</span>
+      <!-- 中央共用 14x10 背包 -->
+      <main class="board-section">
+        <div class="board-header">
+          <span>🎒 全隊共用大背包（14 × 10）— <strong>建議 3~4 把核心武器＋回體/減耗輔助</strong>｜暫停可買與調陣｜3 秒後可拔出</span>
+          <span id="toast-msg" class="toast-msg"></span>
         </div>
-        <div id="stash-list" class="item-slots stash-slots"></div>
-      </section>
-    </footer>
+        <div class="canvas-wrapper">
+          <canvas id="board-canvas"></canvas>
+          <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（Space 繼續）</div>
+        </div>
+      </main>
+
+      <!-- 下方個人商店（4格）與暫存區 -->
+      <footer class="bottom-panel">
+        <section class="panel-card shop-panel">
+          <div class="panel-header shop-panel-header">
+            <div class="shop-title-group">
+              <h3>🛒 個人商店（<span id="my-class-badge">-</span>）</h3>
+              <div id="shop-rarity-odds" class="shop-rarity-odds" aria-live="polite" title="依 Boss 當前剩餘血量百分比即時調整稀有度機率">
+                <span class="odds-prefix">Boss 100%</span>
+                <span class="odds-item rarity-common">普通 65%</span>
+                <span class="odds-sep">|</span>
+                <span class="odds-item rarity-rare">稀有 25%</span>
+                <span class="odds-sep">|</span>
+                <span class="odds-item rarity-epic">史詩 8%</span>
+                <span class="odds-sep">|</span>
+                <span class="odds-item rarity-legendary">傳說 2%</span>
+              </div>
+            </div>
+            <button id="btn-refresh" class="btn-gold">刷新商店 (2💰)</button>
+          </div>
+          <div id="shop-list" class="item-slots"></div>
+        </section>
+
+        <section class="panel-card stash-panel" id="stash-dropzone">
+          <div class="panel-header">
+            <h3>📦 個人暫存區（拖入背包 / 拖回拔出 / 右鍵半價賣出）</h3>
+            <span id="stash-count" class="muted">0 / 12</span>
+          </div>
+          <div id="stash-list" class="item-slots stash-slots"></div>
+        </section>
+      </footer>
+    </div>
   </div>
+
+  <!-- 全螢幕受擊紅光閃爍層 -->
+  <div id="hit-flash-overlay" class="hit-flash-overlay" aria-hidden="true"></div>
+
+  <!-- 瀕死低血量動態血絲暗角濾鏡層 (HP < 30%) -->
+  <div id="low-hp-vignette" class="low-hp-vignette" data-active="false" data-severity="0" aria-hidden="true">
+    <div id="low-hp-vignette-glow" class="low-hp-vignette-glow"></div>
+    <svg id="low-hp-veins" class="low-hp-veins" viewBox="0 0 1440 900" preserveAspectRatio="none">
+      <defs>
+        <filter id="vein-blur" x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="1.4" />
+        </filter>
+      </defs>
+      <!-- 四角與四邊暗紅微血管脈絡，中央保持 100% 清澈 -->
+      <g stroke="#7f1d1d" fill="none" stroke-linecap="round" filter="url(#vein-blur)">
+        <!-- 左上角脈絡 -->
+        <path d="M0,0 C46,32 74,78 128,110 M52,42 C96,46 138,32 188,52 M36,68 C48,118 28,158 64,210 M88,78 C118,96 146,128 178,136" stroke-width="4.2" opacity="0.9" />
+        <path d="M0,124 C42,134 78,158 106,192 M162,0 C172,42 198,64 246,72 M112,92 C142,84 166,102 198,96" stroke-width="2.2" opacity="0.78" />
+        <!-- 右上角脈絡 -->
+        <path d="M1440,0 C1392,36 1358,74 1304,114 M1382,44 C1336,48 1296,34 1244,56 M1402,72 C1386,122 1408,168 1368,218 M1344,82 C1314,104 1284,126 1254,142" stroke-width="4.2" opacity="0.9" />
+        <path d="M1440,132 C1396,142 1364,166 1334,198 M1276,0 C1266,44 1236,66 1188,76 M1322,96 C1292,88 1266,104 1236,98" stroke-width="2.2" opacity="0.78" />
+        <!-- 左下角脈絡 -->
+        <path d="M0,900 C48,864 82,824 138,786 M56,854 C102,852 146,866 202,842 M38,826 C52,776 32,732 72,678 M92,814 C122,792 152,764 186,756" stroke-width="4.5" opacity="0.92" />
+        <path d="M0,764 C44,756 80,730 112,698 M174,900 C186,856 218,832 268,822 M118,804 C148,812 174,794 206,800" stroke-width="2.3" opacity="0.78" />
+        <!-- 右下角脈絡 -->
+        <path d="M1440,900 C1390,862 1354,824 1298,784 M1380,852 C1334,848 1292,866 1238,842 M1400,824 C1384,774 1406,728 1364,676 M1342,812 C1312,792 1280,764 1248,754" stroke-width="4.5" opacity="0.92" />
+        <path d="M1440,762 C1394,754 1360,728 1326,696 M1264,900 C1252,854 1222,830 1172,820 M1318,802 C1288,810 1262,794 1230,800" stroke-width="2.3" opacity="0.78" />
+        <!-- 左右中段細血絲 -->
+        <path d="M0,380 C34,392 62,418 82,452 M0,510 C30,498 58,478 76,446 M1440,390 C1404,404 1378,428 1358,460 M1440,520 C1408,506 1380,486 1362,454" stroke-width="2.4" opacity="0.72" />
+        <!-- 上下中段細血絲 -->
+        <path d="M560,0 C576,26 602,44 636,52 M880,0 C864,26 838,44 804,52 M580,900 C596,872 624,854 660,846 M860,900 C844,872 816,854 780,846" stroke-width="2.2" opacity="0.68" />
+      </g>
+      <g stroke="#dc2626" fill="none" stroke-linecap="round" opacity="0.62">
+        <path d="M0,10 C42,38 70,74 114,104 M1440,10 C1396,38 1366,74 1320,106 M0,890 C46,860 76,826 124,792 M1440,890 C1392,860 1362,824 1314,792" stroke-width="1.6" />
+        <path d="M24,0 C34,36 62,60 98,64 M1416,0 C1406,36 1378,60 1342,64 M26,900 C36,864 64,840 100,836 M1414,900 C1404,864 1376,840 1340,836" stroke-width="1.3" />
+      </g>
+    </svg>
+  </div>
+
+  <!-- 螢幕空間浮動傷害數字層 -->
+  <div id="floating-damage-layer" class="floating-damage-layer" aria-hidden="true"></div>
 
   <div id="tooltip" class="tooltip hidden"></div>
   <div id="banner" class="banner hidden"></div>
 
+  <script src="/shared/gameRules.js"></script>
   <script src="/shared/classesAndItems.js"></script>
   <script src="itemSprites.js"></script>
   <script src="game.js"></script>

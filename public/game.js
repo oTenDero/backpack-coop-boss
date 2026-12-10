@@ -1,4 +1,9 @@
 (() => {
+  const {
+    RARITY_DEFS,
+    getShopRarityOdds,
+    computeLowHpVignetteParams
+  } = window.GameRules;
   const { STATUS_DEFS, STAGES, CLASSES, ITEM_DEFS, CLASS_ITEMS, getBaseStarCoords, getRotatedGeometry } = window.GameData;
   const { drawItemGraphic, getItemSpriteDataUrl, drawBossPortrait } = window.ItemSprites;
 
@@ -18,12 +23,26 @@
 
   const floatingTexts = [];
   const itemTriggerAnim = new Map();
+  const itemPantingAnim = new Map();
   let bossShakeTimer = 0;
   let bossHitFlash = 0;
+  let screenShakeTrauma = 0;
+  let hitFlashTimer = 0;
+  let hitFlashDuration = 0.38;
+  let hitFlashIsShield = false;
+  let lowHpPhase = 0;
+  let teamBoxFlashTimer = null;
   let toastTimer = null;
   let bannerTimer = null;
+  let audioCtx = null;
 
   // DOM 參照
+  const screenShakeRoot = document.getElementById('screen-shake-root');
+  const hitFlashOverlay = document.getElementById('hit-flash-overlay');
+  const lowHpVignetteEl = document.getElementById('low-hp-vignette');
+  const lowHpVeinsEl = document.getElementById('low-hp-veins');
+  const floatingDamageLayer = document.getElementById('floating-damage-layer');
+
   const loginOverlay = document.getElementById('login-overlay');
   const roomLobby = document.getElementById('room-lobby');
   const gameContainer = document.getElementById('game-container');
@@ -43,6 +62,13 @@
   const bossPortraitCtx = bossPortraitCanvas.getContext('2d');
   const bossDebuffsRowEl = document.getElementById('boss-debuffs-row');
   const teamBuffsRowEl = document.getElementById('team-buffs-row');
+  const teamHudBoxEl = document.getElementById('team-hud-box');
+  const teamHpGhostEl = document.getElementById('team-hp-ghost');
+  const teamHpFillEl = document.getElementById('team-hp-fill');
+  const teamStaminaBarWrapEl = document.getElementById('team-stamina-bar-wrap');
+  const weaponLoadLabelEl = document.getElementById('weapon-load-label');
+  const staminaBalanceLabelEl = document.getElementById('stamina-balance-label');
+  const shopRarityOddsEl = document.getElementById('shop-rarity-odds');
 
   const canvas = document.getElementById('board-canvas');
   const ctx = canvas.getContext('2d');
@@ -65,6 +91,198 @@
   const btnTacOverdrive = document.getElementById('tac-overdrive');
   const btnTacFortify = document.getElementById('tac-fortify');
   const btnTacBreathe = document.getElementById('tac-breathe');
+
+  document.body.dataset.state = 'login';
+
+  function ensureAudioCtx() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      return audioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  function playSfx(kind) {
+    const ac = ensureAudioCtx();
+    if (!ac || ac.state !== 'running') return;
+    try {
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      if (kind === 'heavy_hit') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(115, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.34);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        osc.start(now);
+        osc.stop(now + 0.37);
+      } else if (kind === 'hit') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(145, now);
+        osc.frequency.exponentialRampToValueAtTime(48, now + 0.2);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.start(now);
+        osc.stop(now + 0.23);
+      } else if (kind === 'block') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(290, now + 0.12);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      } else if (kind === 'panting') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.exponentialRampToValueAtTime(135, now + 0.11);
+        gain.gain.setValueAtTime(0.05, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.start(now);
+        osc.stop(now + 0.13);
+      }
+    } catch {
+      // 忽略無音訊裝置環境錯誤
+    }
+  }
+
+  function triggerBossHitFeedback(ev) {
+    const isHeavy = Boolean(ev.isHeavy);
+    const hpLost = Number(ev.hpLost) || 0;
+    const blocked = Number(ev.blocked) || 0;
+
+    // 1. 全螢幕微震動（Trauma 累積並平方衰減）
+    const traumaAdd = isHeavy ? 0.95 : hpLost > 0 ? 0.62 : 0.34;
+    screenShakeTrauma = Math.min(1.0, Math.max(screenShakeTrauma, traumaAdd));
+    bossShakeTimer = isHeavy ? 0.42 : 0.28;
+
+    // 2. 全螢幕邊緣紅光閃爍（全格擋時改為藍光護盾閃爍）
+    hitFlashIsShield = hpLost <= 0 && blocked > 0;
+    hitFlashDuration = isHeavy ? 0.56 : hpLost > 0 ? 0.40 : 0.26;
+    hitFlashTimer = hitFlashDuration;
+    hitFlashOverlay.classList.toggle('shield-mode', hitFlashIsShield);
+
+    // 隊伍 HUD 框同步閃爍
+    if (teamHudBoxEl) {
+      teamHudBoxEl.classList.remove('hit-flash', 'shield-flash');
+      void teamHudBoxEl.offsetWidth;
+      teamHudBoxEl.classList.add(hitFlashIsShield ? 'shield-flash' : 'hit-flash');
+      clearTimeout(teamBoxFlashTimer);
+      teamBoxFlashTimer = setTimeout(() => {
+        teamHudBoxEl.classList.remove('hit-flash', 'shield-flash');
+      }, 360);
+    }
+
+    // 3. 螢幕空間浮動受擊傷害數字跳出
+    const rect = teamHudBoxEl ? teamHudBoxEl.getBoundingClientRect() : null;
+    const baseX = rect ? rect.left + rect.width * 0.5 : window.innerWidth * 0.78;
+    const baseY = rect ? rect.top + rect.height * 0.48 : 90;
+    const jitterX = (Math.random() - 0.5) * 44;
+
+    if (hpLost > 0) {
+      const dmgText = isHeavy ? `💥 -${hpLost} HP` : `-${hpLost} HP`;
+      spawnScreenDamagePop(baseX + jitterX, baseY, dmgText, isHeavy ? 'boss-heavy' : 'boss-hit');
+      // 同時在背包上方中央跳出明顯打擊數字
+      spawnScreenDamagePop(
+        window.innerWidth * 0.5 + (Math.random() - 0.5) * 60,
+        Math.min(window.innerHeight * 0.34, 240),
+        isHeavy ? `💥 毀滅重擊 -${hpLost}` : `-${hpLost}`,
+        isHeavy ? 'boss-heavy' : 'boss-hit'
+      );
+    }
+    if (blocked > 0) {
+      spawnScreenDamagePop(baseX - jitterX * 0.6, baseY + 26, `🛡️ 格擋 ${blocked}`, 'shield-block');
+    }
+
+    playSfx(isHeavy ? 'heavy_hit' : hpLost > 0 ? 'hit' : 'block');
+  }
+
+  function spawnScreenDamagePop(x, y, text, variantClass) {
+    if (!floatingDamageLayer) return;
+    const el = document.createElement('div');
+    el.className = `screen-dmg-pop ${variantClass}`;
+    el.textContent = text;
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y)}px`;
+    floatingDamageLayer.appendChild(el);
+    setTimeout(() => {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, 1200);
+  }
+
+  function updateLowHpVignette(dt) {
+    if (!lowHpVignetteEl) return;
+    if (!gameState || gameState.status !== 'playing') {
+      lowHpVignetteEl.style.opacity = '0';
+      if (lowHpVeinsEl) lowHpVeinsEl.style.opacity = '0';
+      lowHpVignetteEl.dataset.active = 'false';
+      lowHpVignetteEl.dataset.severity = '0';
+      return;
+    }
+
+    const params = computeLowHpVignetteParams(gameState.team.hp, gameState.team.maxHp);
+    if (!params.active) {
+      lowHpVignetteEl.style.opacity = '0';
+      if (lowHpVeinsEl) lowHpVeinsEl.style.opacity = '0';
+      lowHpVignetteEl.dataset.active = 'false';
+      lowHpVignetteEl.dataset.severity = '0';
+      return;
+    }
+
+    // 雙拍心跳脈動（血量越低，pulseHz 越快、暗角越深）
+    lowHpPhase = (lowHpPhase + dt * params.pulseHz) % 1;
+    const p = lowHpPhase;
+    const beat1 = Math.exp(-Math.pow((p - 0.16) / 0.085, 2));
+    const beat2 = 0.68 * Math.exp(-Math.pow((p - 0.36) / 0.095, 2));
+    const pulseWave = Math.min(1, beat1 + beat2);
+
+    const opacity = params.minOpacity + (params.maxOpacity - params.minOpacity) * pulseWave;
+    const veinAlpha = params.veinOpacity * (0.65 + 0.35 * pulseWave);
+
+    lowHpVignetteEl.style.opacity = opacity.toFixed(3);
+    if (lowHpVeinsEl) lowHpVeinsEl.style.opacity = veinAlpha.toFixed(3);
+    lowHpVignetteEl.dataset.active = 'true';
+    lowHpVignetteEl.dataset.severity = String(params.severity);
+    lowHpVignetteEl.dataset.pulseHz = String(params.pulseHz);
+  }
+
+  function updateScreenEffects(dt) {
+    // 1. 全螢幕震動衰減（transform: translate3d，僅操作 compositor）
+    if (screenShakeRoot) {
+      if (screenShakeTrauma > 0) {
+        screenShakeTrauma = Math.max(0, screenShakeTrauma - dt * 2.45);
+        const shake = screenShakeTrauma * screenShakeTrauma;
+        const maxOffset = 14;
+        const dx = (Math.random() * 2 - 1) * maxOffset * shake;
+        const dy = (Math.random() * 2 - 1) * maxOffset * shake;
+        screenShakeRoot.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`;
+      } else if (screenShakeRoot.style.transform) {
+        screenShakeRoot.style.transform = '';
+      }
+    }
+
+    // 2. 全螢幕受擊紅光（或護盾藍光）邊緣閃爍
+    if (hitFlashOverlay) {
+      if (hitFlashTimer > 0) {
+        hitFlashTimer = Math.max(0, hitFlashTimer - dt);
+        const norm = hitFlashTimer / Math.max(0.01, hitFlashDuration);
+        const eased = norm * norm;
+        hitFlashOverlay.style.opacity = (eased * (hitFlashIsShield ? 0.72 : 0.94)).toFixed(3);
+      } else if (hitFlashOverlay.style.opacity !== '0') {
+        hitFlashOverlay.style.opacity = '0';
+      }
+    }
+
+    // 3. 瀕死動態血絲暗角
+    updateLowHpVignette(dt);
+  }
 
   function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -240,9 +458,11 @@
       gameContainer.classList.add('hidden');
       drag = null;
       hideTooltip();
+      document.body.dataset.state = 'lobby';
     } else {
       roomLobby.classList.add('hidden');
       gameContainer.classList.remove('hidden');
+      document.body.dataset.state = gameState.paused ? 'paused' : gameState.status;
     }
   }
 
@@ -298,6 +518,14 @@
           if (ev.stamGain > 0) { parts.push(`+${ev.stamGain}體`); if (!ev.dmg && !ev.heal) color = '#facc15'; }
           if (parts.length) spawnFloatingText(pos.x, pos.y - 12, parts.join(' '), color);
         }
+      } else if (ev.type === 'stamina_exhausted') {
+        itemPantingAnim.set(ev.itemId, 0.55);
+        const it = gameState.boardItems.find((i) => i.id === ev.itemId);
+        if (it) {
+          const pos = getItemCenterPx(it);
+          spawnFloatingText(pos.x, pos.y - 16, `💦 喘氣! 需${ev.needed}體`, '#f87171');
+        }
+        playSfx('panting');
       } else if (ev.type === 'dot_tick') {
         spawnFloatingText(canvas.width * 0.25, 24, `☠️ 持續傷害 -${ev.amount}`, '#fb923c');
       } else if (ev.type === 'regen_tick') {
@@ -305,7 +533,7 @@
       } else if (ev.type === 'boss_regen') {
         spawnFloatingText(canvas.width / 2, 24, `Boss 再生 +${ev.amount} HP`, '#fb7185');
       } else if (ev.type === 'boss_attack') {
-        bossShakeTimer = 0.28;
+        triggerBossHitFeedback(ev);
         const label = ev.label || 'Boss 攻擊';
         const txt = ev.blocked > 0 ? `${label} -${ev.hpLost} HP (格擋 ${ev.blocked})` : `${label} -${ev.hpLost} HP`;
         spawnFloatingText(canvas.width / 2, 36, txt, '#f43f5e');
@@ -332,19 +560,39 @@
       .join('');
   }
 
+  let lastOddsSig = '';
+  function renderShopRarityOdds(odds) {
+    if (!shopRarityOddsEl || !odds) return;
+    const sig = `${Math.round(odds.bossHpPct)}-${odds.common}-${odds.rare}-${odds.epic}-${odds.legendary}`;
+    if (sig === lastOddsSig) return;
+    lastOddsSig = sig;
+    shopRarityOddsEl.innerHTML = `
+      <span class="odds-prefix">Boss ${Math.round(odds.bossHpPct)}%</span>
+      <span class="odds-item rarity-common">普通 ${odds.common}%</span>
+      <span class="odds-sep">|</span>
+      <span class="odds-item rarity-rare">稀有 ${odds.rare}%</span>
+      <span class="odds-sep">|</span>
+      <span class="odds-item rarity-epic">史詩 ${odds.epic}%</span>
+      <span class="odds-sep">|</span>
+      <span class="odds-item rarity-legendary">傳說 ${odds.legendary}%</span>
+    `;
+  }
+
   function updateHUD() {
     const { boss, team, metrics, tacticCooldowns } = gameState;
+    const bossHpPct = boss.maxHp > 0 ? (boss.hp / boss.maxHp) * 100 : 0;
     document.getElementById('boss-stage-tag').textContent = `第${boss.stage}關`;
     document.getElementById('boss-name').textContent = boss.name;
     document.getElementById('boss-phase').textContent = boss.stunTimer > 0 ? `💫 暈眩 ${boss.stunTimer}s` : `階段 ${boss.phase}`;
-    document.getElementById('boss-hp-fill').style.width = `${(boss.hp / boss.maxHp) * 100}%`;
-    document.getElementById('boss-hp-text').textContent = `${boss.hp} / ${boss.maxHp}`;
+    document.getElementById('boss-hp-fill').style.width = `${bossHpPct}%`;
+    document.getElementById('boss-hp-text').textContent = `${boss.hp} / ${boss.maxHp} (${Math.ceil(bossHpPct)}%)`;
     document.getElementById('boss-atk-dmg').textContent = boss.attackDamage;
     document.getElementById('boss-atk-fill').style.width = `${Math.min(100, (boss.attackTimer / boss.attackInterval) * 100)}%`;
     document.getElementById('boss-cleanse-timer').textContent = `✨淨化: ${boss.cleanseIn}s`;
 
     renderStatusBadges(bossDebuffsRowEl, gameState.bossDebuffs, 'Boss 無負面狀態');
     renderStatusBadges(teamBuffsRowEl, gameState.teamBuffs, '全隊無增益狀態');
+    renderShopRarityOdds(gameState.shopOdds || getShopRarityOdds(bossHpPct));
 
     const chargeBox = document.getElementById('boss-charge-box');
     if (boss.charging) {
@@ -378,11 +626,48 @@
       pauseBadgeEl.classList.add('hidden');
     }
 
+    const hpRatio = team.maxHp > 0 ? team.hp / team.maxHp : 0;
+    const hpPct = `${Math.max(0, Math.min(100, hpRatio * 100))}%`;
     document.getElementById('team-shield').textContent = team.shield;
-    document.getElementById('team-hp-fill').style.width = `${(team.hp / team.maxHp) * 100}%`;
+    teamHpFillEl.style.width = hpPct;
+    teamHpFillEl.classList.toggle('low-hp', hpRatio > 0 && hpRatio < 0.3);
+    if (teamHpGhostEl) teamHpGhostEl.style.width = hpPct;
     document.getElementById('team-hp-text').textContent = `HP ${team.hp} / ${team.maxHp}`;
+
+    const stamRegen = Number(team.staminaRegen !== undefined ? team.staminaRegen : 3.6);
+    const sp = gameState.staminaProfile || {
+      activeWeaponCount: 0,
+      weaponSoftCap: 3,
+      overloadPct: 0,
+      estimatedDrainPerSec: 0,
+      estimatedSupplyPerSec: stamRegen,
+      netPerSec: stamRegen,
+      pantingCount: 0,
+      loadStatus: 'optimal'
+    };
+
     document.getElementById('team-stamina-fill').style.width = `${(team.stamina / team.maxStamina) * 100}%`;
-    document.getElementById('team-stamina-text').textContent = `體力 ${Math.floor(team.stamina)} / ${team.maxStamina} (+5/s)`;
+    document.getElementById('team-stamina-text').textContent =
+      `體力 ${Math.floor(team.stamina)} / ${team.maxStamina} (+${stamRegen.toFixed(1)}/s)`;
+    if (teamStaminaBarWrapEl) {
+      teamStaminaBarWrapEl.classList.toggle('panting', sp.pantingCount > 0);
+    }
+
+    if (weaponLoadLabelEl) {
+      weaponLoadLabelEl.className = `weapon-load-tag ${sp.loadStatus === 'overload' ? 'overload' : sp.loadStatus === 'strained' ? 'strained' : ''}`;
+      weaponLoadLabelEl.textContent = sp.overloadPct > 0
+        ? `主力武器 ${sp.activeWeaponCount}把 (負荷+${sp.overloadPct}%)`
+        : `主力武器 ${sp.activeWeaponCount} / ${sp.weaponSoftCap}`;
+    }
+    if (staminaBalanceLabelEl) {
+      if (sp.pantingCount > 0) {
+        staminaBalanceLabelEl.className = 'stamina-balance-text panting';
+        staminaBalanceLabelEl.textContent = `💦 ${sp.pantingCount}把喘氣中｜耗${sp.estimatedDrainPerSec}/s 回${sp.estimatedSupplyPerSec}/s`;
+      } else {
+        staminaBalanceLabelEl.className = `stamina-balance-text ${sp.netPerSec < -0.2 ? 'deficit' : ''}`;
+        staminaBalanceLabelEl.textContent = `耗 ${sp.estimatedDrainPerSec.toFixed(1)}/s ｜ 回 ${sp.estimatedSupplyPerSec.toFixed(1)}/s`;
+      }
+    }
 
     document.getElementById('m-dps').textContent = metrics.dps.toFixed(1);
     document.getElementById('m-hps').textContent = metrics.hps.toFixed(1);
@@ -448,12 +733,14 @@
     shopListEl.innerHTML = '';
     meState.shop.forEach((slot, idx) => {
       const def = ITEM_DEFS[slot.key];
+      const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
       const spriteUrl = getItemSpriteDataUrl(slot.key);
       const card = document.createElement('div');
-      card.className = `item-card ${slot.bought ? 'bought' : ''}`;
+      card.className = `item-card rarity-border-${def.rarity} ${slot.bought ? 'bought' : ''}`;
+      card.dataset.rarity = def.rarity;
       card.innerHTML = `
         <div class="item-card-top">
-          <span style="color:${def.color}">${def.name}</span>
+          <span class="item-card-name" style="color:${rDef.color}">${def.name}</span>
           <span class="item-price">${def.cost}💰</span>
         </div>
         <div class="item-card-visual">
@@ -461,13 +748,14 @@
           ${buildMiniShapeHtml(def)}
         </div>
         <div class="item-card-meta">
-          ${def.cooldown > 0 ? `CD ${def.cooldown}s` : '純被動飾品'}
-          ${def.staminaCost > 0 ? `｜體 ${def.staminaCost}` : ''}
+          <span class="item-rarity-label rarity-${def.rarity}">${rDef.name}</span>
+          <span>${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}${def.staminaCost > 0 ? `｜體${def.staminaCost}` : ''}</span>
         </div>
       `;
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || slot.bought) return;
         e.preventDefault();
+        ensureAudioCtx();
         drag = { source: 'shop', shopIndex: idx, key: slot.key, rotation: 0, startX: e.clientX, startY: e.clientY, moved: false };
       });
       card.addEventListener('mouseenter', (e) => showDefTooltip(def, e.clientX, e.clientY));
@@ -480,22 +768,29 @@
     stashListEl.innerHTML = '';
     meState.stash.forEach((st) => {
       const def = ITEM_DEFS[st.key];
+      const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
       const spriteUrl = getItemSpriteDataUrl(st.key);
       const card = document.createElement('div');
-      card.className = 'item-card';
+      card.className = `item-card rarity-border-${def.rarity}`;
+      card.dataset.rarity = def.rarity;
       card.innerHTML = `
         <div class="item-card-top">
-          <span style="color:${def.color}">${def.name}</span>
+          <span class="item-card-name" style="color:${rDef.color}">${def.name}</span>
           <span class="muted">賣${Math.floor(def.cost / 2)}💰</span>
         </div>
         <div class="item-card-visual">
           <img class="item-sprite-img" src="${spriteUrl}" alt="${def.name}" />
           ${buildMiniShapeHtml(def)}
         </div>
+        <div class="item-card-meta">
+          <span class="item-rarity-label rarity-${def.rarity}">${rDef.name}</span>
+          <span>${def.staminaCost > 0 ? `體 ${def.staminaCost}` : def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}</span>
+        </div>
       `;
       card.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
+        ensureAudioCtx();
         drag = { source: 'stash', stashId: st.id, key: st.key, rotation: 0, startX: e.clientX, startY: e.clientY, moved: false };
       });
       card.addEventListener('contextmenu', (e) => {
@@ -510,21 +805,26 @@
   }
 
   function showDefTooltip(def, cx, cy, boardItem = null) {
+    const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
     let extra = '';
     if (boardItem) {
       const adj = boardItem.adjSummary || {};
       const effCd = boardItem.effectiveCooldown || def.cooldown;
+      const effStam = boardItem.effectiveStaminaCost !== undefined ? boardItem.effectiveStaminaCost : def.staminaCost;
       extra = `<div style="margin-top:4px;color:#93c5fd;">
         放置者：${escapeHtml(boardItem.ownerName)}（${CLASSES[boardItem.ownerClassId].name}）<br/>
         ${boardItem.removeLockRemaining > 0 ? `🔒 ${boardItem.removeLockRemaining.toFixed(1)}s 後可拔出（可自由移動）` : '✅ 可自由移動與拔出'}
+        ${def.staminaCost > 0 ? `<br/>實際耗體：${effStam}（基礎 ${def.staminaCost}）` : ''}
+        ${boardItem.outOfStamina ? `<br/><span style="color:#f87171;font-weight:700;">💦 體力不足・喘氣停頓中！</span>` : ''}
         ${adj.bonusDamage > 0 ? `<br/>鄰接傷害加成：+${adj.bonusDamage}` : ''}
         ${adj.bonusShield > 0 ? `<br/>鄰接護盾加成：+${adj.bonusShield}` : ''}
         ${adj.bonusHeal > 0 ? `<br/>鄰接治療加成：+${adj.bonusHeal}` : ''}
         ${adj.hastePct > 0 ? `<br/>鄰接冷卻加速：+${adj.hastePct}%（實際 ${effCd.toFixed(2)}s）` : ''}
+        ${adj.staminaReducePct > 0 ? `<br/>鄰接減耗輔助：-${adj.staminaReducePct}% 體力消耗` : ''}
       </div>`;
     }
     tooltipEl.innerHTML = `
-      <div class="tooltip-title">${def.name}（${def.cost}💰｜${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}）</div>
+      <div class="tooltip-title" style="color:${rDef.color}">[${rDef.name}] ${def.name}（${def.cost}💰｜${def.cooldown > 0 ? `CD ${def.cooldown}s` : '被動'}${def.staminaCost > 0 ? `｜耗體 ${def.staminaCost}` : ''}）</div>
       <div>${def.desc}</div>
       ${extra}
     `;
@@ -643,7 +943,7 @@
   // === Canvas 60fps 渲染 ===
   let lastFrame = performance.now();
   function renderFrame(now) {
-    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    const dt = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
 
     if (bossShakeTimer > 0) bossShakeTimer = Math.max(0, bossShakeTimer - dt);
@@ -652,6 +952,12 @@
       if (t - dt <= 0) itemTriggerAnim.delete(id);
       else itemTriggerAnim.set(id, t - dt);
     }
+    for (const [id, t] of itemPantingAnim.entries()) {
+      if (t - dt <= 0) itemPantingAnim.delete(id);
+      else itemPantingAnim.set(id, t - dt);
+    }
+
+    updateScreenEffects(dt);
 
     if (gameState && gameState.status !== 'lobby') {
       drawBossPortrait(bossPortraitCtx, gameState.boss.stage || 1, 84, 84, {
@@ -660,12 +966,12 @@
         stunned: gameState.boss.stunTimer > 0,
         hitFlash: bossHitFlash
       });
-      drawBoard(dt);
+      drawBoard(dt, now);
     }
     requestAnimationFrame(renderFrame);
   }
 
-  function drawBoard(dt) {
+  function drawBoard(dt, now) {
     ctx.save();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -707,7 +1013,7 @@
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = link.kind === 'haste' ? '#38bdf8' : '#facc15';
+      ctx.strokeStyle = link.kind === 'stamina' ? '#34d399' : link.kind === 'haste' ? '#38bdf8' : '#facc15';
       ctx.lineWidth = 2.5;
       ctx.globalAlpha = 0.8;
       ctx.shadowColor = ctx.strokeStyle;
@@ -785,8 +1091,10 @@
   function drawBoardItem(item, alpha) {
     const def = ITEM_DEFS[item.key];
     if (!def) return;
+    const rDef = RARITY_DEFS[def.rarity] || RARITY_DEFS.common;
     const { cells } = getRotatedGeometry(item.key, item.rotation);
     const anim = itemTriggerAnim.get(item.id) || 0;
+    const pantAnim = itemPantingAnim.get(item.id) || 0;
     const swingProgress = anim > 0 ? 1 - anim / 0.35 : 0;
     const center = getItemCenterPx(item);
 
@@ -798,6 +1106,10 @@
       const shakeX = Math.sin(progress * Math.PI * 6) * 3.5 * progress;
       const shakeY = -Math.sin(progress * Math.PI) * 3.5;
       ctx.translate(shakeX, shakeY);
+    } else if (pantAnim > 0) {
+      const progress = pantAnim / 0.55;
+      const tremble = Math.sin(progress * Math.PI * 10) * 2.5 * progress;
+      ctx.translate(tremble, 0);
     }
 
     const effCd = item.effectiveCooldown || def.cooldown;
@@ -813,8 +1125,8 @@
         ctx.fillRect(innerX, innerY, size, size);
 
         const fillH = size * ratio;
-        ctx.fillStyle = def.color;
-        ctx.globalAlpha = alpha * 0.55;
+        ctx.fillStyle = item.outOfStamina ? '#7f1d1d' : def.color;
+        ctx.globalAlpha = alpha * (item.outOfStamina ? 0.62 : 0.55);
         ctx.fillRect(innerX, innerY + (size - fillH), size, fillH);
         ctx.globalAlpha = alpha;
       } else {
@@ -829,8 +1141,14 @@
         ctx.fillRect(innerX, innerY, size, size);
       }
 
-      ctx.strokeStyle = anim > 0 ? '#fef08a' : item.outOfStamina ? '#ef4444' : 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = anim > 0 || item.outOfStamina ? 2.5 : 1.5;
+      ctx.strokeStyle = anim > 0
+        ? '#fef08a'
+        : item.outOfStamina
+          ? '#ef4444'
+          : def.rarity === 'legendary' || def.rarity === 'epic'
+            ? rDef.color
+            : 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = anim > 0 || item.outOfStamina ? 2.5 : def.rarity === 'legendary' ? 2.2 : 1.5;
       ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
     }
 
@@ -847,8 +1165,10 @@
 
     if (item.outOfStamina) {
       ctx.font = 'bold 10px Microsoft JhengHei, sans-serif';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText('💦喘氣中', center.x + 1, center.y - 15);
       ctx.fillStyle = '#fca5a5';
-      ctx.fillText('缺體力', center.x, center.y - 16);
+      ctx.fillText('💦喘氣中', center.x, center.y - 16);
     } else if (item.removeLockRemaining > 0) {
       ctx.font = 'bold 9px sans-serif';
       ctx.fillStyle = '#fde047';
@@ -856,6 +1176,22 @@
     }
 
     ctx.restore();
+  }
+
+  // 支援 ?autostart=1 快速進入對戰（方便測試與快速試玩）
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('autostart') === '1') {
+    inputName.value = urlParams.get('name') || '測試勇者';
+    inputRoom.value = (urlParams.get('room') || `AUTO${Math.floor(Math.random() * 900 + 100)}`).toUpperCase();
+    connectAndJoin();
+    const autoStartTimer = setInterval(() => {
+      if (gameState && gameState.status === 'lobby') {
+        sendMsg({ type: 'start_game' });
+        clearInterval(autoStartTimer);
+      } else if (gameState && gameState.status === 'playing') {
+        clearInterval(autoStartTimer);
+      }
+    }, 120);
   }
 
   requestAnimationFrame(renderFrame);

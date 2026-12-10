@@ -4,7 +4,21 @@ const express = require('express');
 const WebSocket = require('ws');
 
 const StatPipeline = require('./shared/statPipeline');
-const { STATUS_DEFS, STAGES, CLASSES, ITEM_DEFS, CLASS_ITEMS, getRotatedGeometry } = require('./shared/classesAndItems');
+const {
+  STAMINA_CONFIG,
+  getShopRarityOdds,
+  rollShopWithOdds,
+  evaluateBoardStaminaProfile
+} = require('./shared/gameRules');
+const {
+  STATUS_DEFS,
+  STAGES,
+  CLASSES,
+  ITEM_DEFS,
+  CLASS_ITEMS,
+  CLASS_ITEMS_BY_RARITY,
+  getRotatedGeometry
+} = require('./shared/classesAndItems');
 
 const PORT = process.env.PORT || 3000;
 const TICK_RATE = 20;
@@ -55,19 +69,16 @@ function canPlace(boardItems, itemKey, x, y, rotation, ignoreItemId = null) {
   return true;
 }
 
-function rollShopForClass(classId) {
-  const pool = CLASS_ITEMS[classId] || CLASS_ITEMS[CLASS_IDS[0]];
-  const shop = [];
-  const picked = new Set();
-  for (let i = 0; i < SHOP_SLOTS; i++) {
-    let key = pool[Math.floor(Math.random() * pool.length)];
-    for (let tries = 0; tries < 5 && picked.has(key); tries++) {
-      key = pool[Math.floor(Math.random() * pool.length)];
-    }
-    picked.add(key);
-    shop.push({ key, bought: false });
-  }
-  return shop;
+function getBossHpPercent(room) {
+  if (!room || !room.boss || !room.boss.maxHp) return 100;
+  return (room.boss.hp / room.boss.maxHp) * 100;
+}
+
+function rollShopForClass(classId, bossHpPercent = 100) {
+  const cid = CLASS_ITEMS[classId] ? classId : CLASS_IDS[0];
+  const buckets = CLASS_ITEMS_BY_RARITY[cid];
+  const pool = CLASS_ITEMS[cid];
+  return rollShopWithOdds(buckets, pool, SHOP_SLOTS, bossHpPercent).shop;
 }
 
 let nextEntityId = 1;
@@ -140,7 +151,18 @@ function createRoom(code) {
     return [];
   });
 
-  return {
+  // 5. 多武器負荷懲罰（超過 3 把主力武器時，武器體力消耗隨把數急劇上升）
+  pipeline.registerProvider('weapon_overload', (ctx) => {
+    if (ctx.def && ctx.def.type === 'weapon' && ctx.def.staminaCost > 0 && ctx.room && ctx.room.staminaProfile) {
+      const mult = ctx.room.staminaProfile.overloadMultiplier || 1;
+      if (mult > 1) {
+        return [{ stat: 'staminaCost', op: 'mul', value: mult }];
+      }
+    }
+    return [];
+  });
+
+  const room = {
     code,
     statPipeline: pipeline,
     status: 'lobby',
@@ -160,11 +182,21 @@ function createRoom(code) {
     tacticCooldowns: { overdrive: 0, fortify: 0, breathe: 0 },
     teamBuffs: { might: 0, fortify: 0, haste: 0, regen: 0, focus: 0 },
     bossDebuffs: { bleed: 0, poison: 0, burn: 0, vulnerable: 0, weaken: 0, shock: 0 },
-    team: { hp: 320, maxHp: 320, shield: 0, stamina: 100, maxStamina: 100, staminaRegen: 5 },
+    team: {
+      hp: 320,
+      maxHp: 320,
+      shield: 0,
+      stamina: STAMINA_CONFIG.startStamina,
+      maxStamina: STAMINA_CONFIG.baseMaxStamina,
+      staminaRegen: STAMINA_CONFIG.baseRegenPerSec
+    },
+    staminaProfile: null,
     boss: buildBossForStage(1),
     metrics: { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] },
     pendingEvents: []
   };
+  refreshStaminaProfile(room);
+  return room;
 }
 
 function addTeamBuff(room, id, stacks) {
@@ -215,15 +247,24 @@ function startBattle(room, stageNum = room.selectedStage) {
   room.tacticCooldowns = { overdrive: 0, fortify: 0, breathe: 0 };
   room.teamBuffs = { might: 0, fortify: 0, haste: 0, regen: 0, focus: 0 };
   room.bossDebuffs = { bleed: 0, poison: 0, burn: 0, vulnerable: 0, weaken: 0, shock: 0 };
-  room.team = { hp: 320, maxHp: 320, shield: 0, stamina: 100, maxStamina: 100, staminaRegen: 5 };
+  room.team = {
+    hp: 320,
+    maxHp: 320,
+    shield: 0,
+    stamina: STAMINA_CONFIG.startStamina,
+    maxStamina: STAMINA_CONFIG.baseMaxStamina,
+    staminaRegen: STAMINA_CONFIG.baseRegenPerSec
+  };
   room.boss = buildBossForStage(cfg.stage);
+  refreshStaminaProfile(room);
   room.metrics = { totalDamage: 0, totalHeal: 0, totalShield: 0, recentLog: [] };
   room.pendingEvents = [
     { type: 'banner', text: `第 ${cfg.stage} 關開始！迎戰【${cfg.name}】（每 ${cfg.cleanseInterval}s 會淨化負面）` }
   ];
 
+  const bossHpPct = getBossHpPercent(room);
   for (const p of room.players.values()) {
-    p.shop = rollShopForClass(p.classId);
+    p.shop = rollShopForClass(p.classId, bossHpPct);
     p.stash = [];
     p.triggerCounter = 0;
   }
@@ -251,16 +292,19 @@ function advanceNextStage(room) {
   room.bossDebuffs = { bleed: 0, poison: 0, burn: 0, vulnerable: 0, weaken: 0, shock: 0 };
   room.team.hp = room.team.maxHp;
   room.team.shield = 0;
-  room.team.stamina = room.team.maxStamina;
+  room.team.stamina = STAMINA_CONFIG.startStamina;
   room.boss = buildBossForStage(nextNum);
   room.metrics.recentLog = [];
 
   for (const it of room.boardItems) {
     it.cdElapsed = 0;
     it.outOfStamina = false;
+    it.pantingRemaining = 0;
   }
+  refreshStaminaProfile(room);
+  const bossHpPct = getBossHpPercent(room);
   for (const p of room.players.values()) {
-    p.shop = rollShopForClass(p.classId);
+    p.shop = rollShopForClass(p.classId, bossHpPct);
   }
 
   room.pendingEvents = [
@@ -313,6 +357,33 @@ function dealDirectDamageToBoss(room, amount) {
   return amount;
 }
 
+function evaluateEffectiveStaminaCost(room, item, def) {
+  if (!def || def.staminaCost <= 0) return 0;
+  const ctx = { item, def, ownerClassId: item.ownerClassId, room };
+  const evaluated = room.statPipeline.evaluate('staminaCost', def.staminaCost, ctx);
+  const floorVal = def.staminaCost * STAMINA_CONFIG.minCostMultiplier;
+  return Number(Math.max(floorVal, evaluated).toFixed(1));
+}
+
+function refreshStaminaProfile(room) {
+  // 先以基礎武器數量計算負荷倍率，供 statPipeline 評估消耗時引用
+  const preProfile = evaluateBoardStaminaProfile(room.boardItems, ITEM_DEFS);
+  room.staminaProfile = preProfile;
+  const fullProfile = evaluateBoardStaminaProfile(room.boardItems, ITEM_DEFS, (item, def) => {
+    const ctx = { item, def, ownerClassId: item.ownerClassId, room };
+    const speedMult = room.statPipeline.evaluate('cooldownSpeed', 1.0, ctx);
+    const effectiveCooldown = Math.max(0.25, def.cooldown / speedMult);
+    const staminaCost = evaluateEffectiveStaminaCost(room, item, def);
+    const staminaGain = def.staminaGain > 0 ? room.statPipeline.evaluate('staminaGain', def.staminaGain, ctx) : 0;
+    item.effectiveCooldown = effectiveCooldown;
+    item.effectiveStaminaCost = staminaCost;
+    return { effectiveCooldown, staminaCost, staminaGain };
+  });
+  room.staminaProfile = fullProfile;
+  room.team.staminaRegen = fullProfile.totalRegenPerSec;
+  return fullProfile;
+}
+
 function computeAdjacency(room) {
   const cellToItem = new Map();
   for (const item of room.boardItems) {
@@ -320,11 +391,11 @@ function computeAdjacency(room) {
       cellToItem.set(`${c.x},${c.y}`, item);
     }
     item.adjMods = [];
-    item.adjSummary = { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0 };
+    item.adjSummary = { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 };
   }
 
   const links = [];
-  const applyEffect = (targetItem, stat, val) => {
+  const applyEffect = (targetItem, stat, val, staminaReduce = 0) => {
     if (stat === 'haste') {
       targetItem.adjMods.push({ stat: 'cooldownSpeed', op: 'pctAdd', value: val });
       targetItem.adjSummary.hastePct += Math.round(val * 100);
@@ -341,6 +412,10 @@ function computeAdjacency(room) {
       targetItem.adjSummary.bonusDamage += val;
       targetItem.adjSummary.bonusShield += val;
       targetItem.adjSummary.bonusHeal += val;
+    }
+    if (staminaReduce > 0) {
+      targetItem.adjMods.push({ stat: 'staminaCost', op: 'pctAdd', value: -staminaReduce });
+      targetItem.adjSummary.staminaReducePct += Math.round(staminaReduce * 100);
     }
   };
 
@@ -360,16 +435,17 @@ function computeAdjacency(room) {
 
     for (const nb of matchedNeighbors) {
       if (def.star.mode === 'self') {
-        applyEffect(item, def.star.stat, def.star.value);
-        links.push({ fromId: nb.id, toId: item.id, kind: def.star.stat });
+        applyEffect(item, def.star.stat, def.star.value, def.star.staminaReduce || 0);
+        links.push({ fromId: nb.id, toId: item.id, kind: def.star.staminaReduce ? 'stamina' : def.star.stat });
       } else {
-        applyEffect(nb, def.star.stat, def.star.value);
-        links.push({ fromId: item.id, toId: nb.id, kind: def.star.stat });
+        applyEffect(nb, def.star.stat, def.star.value, def.star.staminaReduce || 0);
+        links.push({ fromId: item.id, toId: nb.id, kind: def.star.staminaReduce ? 'stamina' : def.star.stat });
       }
     }
   }
 
   room.links = links;
+  refreshStaminaProfile(room);
 }
 
 function getLiveMetrics(room) {
@@ -496,13 +572,14 @@ function tickRoom(room) {
       }
     }
 
-    // 7. 體力恢復
+    // 7. 更新體力負荷概況並恢復體力（含輔助回體光環）
+    refreshStaminaProfile(room);
     room.team.stamina = Math.min(
       room.team.maxStamina,
       room.team.stamina + room.team.staminaRegen * DT
     );
 
-    // 8. 道具冷卻與狀態連動結算
+    // 8. 道具冷卻、嚴格體力消耗、喘氣空窗與狀態連動結算
     for (const item of room.boardItems) {
       if (item.removeLockRemaining > 0) {
         item.removeLockRemaining = Math.max(0, item.removeLockRemaining - DT);
@@ -511,6 +588,7 @@ function tickRoom(room) {
       const def = ITEM_DEFS[item.key];
       if (!def || def.cooldown <= 0) {
         item.outOfStamina = false;
+        item.pantingRemaining = 0;
         continue;
       }
 
@@ -518,15 +596,27 @@ function tickRoom(room) {
       const speedMult = room.statPipeline.evaluate('cooldownSpeed', 1.0, ctx);
       const effectiveCd = Math.max(0.25, def.cooldown / speedMult);
       item.effectiveCooldown = effectiveCd;
+      const stamCost = evaluateEffectiveStaminaCost(room, item, def);
+      item.effectiveStaminaCost = stamCost;
+
+      if (item.pantingRemaining > 0) {
+        item.pantingRemaining = Math.max(0, item.pantingRemaining - DT);
+        item.outOfStamina = true;
+        continue;
+      }
+
       item.cdElapsed = Math.min(effectiveCd, item.cdElapsed + DT);
 
       if (item.cdElapsed >= effectiveCd) {
-        const stamCost = def.staminaCost > 0
-          ? Number(room.statPipeline.evaluate('staminaCost', def.staminaCost, ctx).toFixed(1))
-          : 0;
-
         if (stamCost > 0 && room.team.stamina < stamCost) {
           item.outOfStamina = true;
+          item.pantingRemaining = STAMINA_CONFIG.pantingDuration;
+          room.pendingEvents.push({
+            type: 'stamina_exhausted',
+            itemId: item.id,
+            needed: stamCost,
+            current: Number(room.team.stamina.toFixed(1))
+          });
           continue;
         }
 
@@ -534,6 +624,7 @@ function tickRoom(room) {
         room.team.stamina = Math.max(0, room.team.stamina - stamCost);
         item.cdElapsed = 0;
         item.outOfStamina = false;
+        item.pantingRemaining = 0;
 
         let baseDmg = def.damage > 0 ? room.statPipeline.evaluate('damage', def.damage, ctx) : 0;
         let shd = def.shield > 0 ? Math.round(room.statPipeline.evaluate('shield', def.shield, ctx)) : 0;
@@ -718,6 +809,8 @@ function tickRoom(room) {
             room.pendingEvents.push({
               type: 'boss_attack',
               label: `${room.boss.name} 毀滅重擊`,
+              isHeavy: true,
+              rawDamage: bigDmg,
               blocked: res.blocked,
               hpLost: res.hpLost
             });
@@ -731,6 +824,8 @@ function tickRoom(room) {
           room.pendingEvents.push({
             type: 'boss_attack',
             label: `${room.boss.name} 猛擊`,
+            isHeavy: false,
+            rawDamage: room.boss.attackDamage,
             blocked: res.blocked,
             hpLost: res.hpLost
           });
@@ -745,6 +840,8 @@ function tickRoom(room) {
   }
 
   const stageCfg = STAGES[room.boss.stage] || STAGES[1];
+  const staminaProfile = refreshStaminaProfile(room);
+  const shopOdds = getShopRarityOdds(getBossHpPercent(room));
   const sharedState = {
     code: room.code,
     status: room.status,
@@ -753,6 +850,8 @@ function tickRoom(room) {
     pausedBy: room.pausedBy,
     elapsedTime: Number(room.elapsedTime.toFixed(1)),
     gold: room.gold,
+    shopOdds,
+    staminaProfile,
     metrics: getLiveMetrics(room),
     teamBuffs: { ...room.teamBuffs },
     bossDebuffs: { ...room.bossDebuffs },
@@ -767,7 +866,8 @@ function tickRoom(room) {
       maxHp: room.team.maxHp,
       shield: Math.round(room.team.shield),
       stamina: Number(room.team.stamina.toFixed(1)),
-      maxStamina: room.team.maxStamina
+      maxStamina: room.team.maxStamina,
+      staminaRegen: staminaProfile.totalRegenPerSec
     },
     boss: {
       stage: room.boss.stage,
@@ -809,8 +909,10 @@ function tickRoom(room) {
       removeLockRemaining: Number(it.removeLockRemaining.toFixed(2)),
       cdElapsed: Number(it.cdElapsed.toFixed(2)),
       effectiveCooldown: Number((it.effectiveCooldown || ITEM_DEFS[it.key].cooldown).toFixed(2)),
+      effectiveStaminaCost: Number((it.effectiveStaminaCost !== undefined ? it.effectiveStaminaCost : ITEM_DEFS[it.key].staminaCost).toFixed(1)),
       outOfStamina: Boolean(it.outOfStamina),
-      adjSummary: it.adjSummary || { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0 }
+      pantingRemaining: Number((it.pantingRemaining || 0).toFixed(2)),
+      adjSummary: it.adjSummary || { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
     })),
     links: room.links,
     events: room.pendingEvents
@@ -881,7 +983,7 @@ wss.on('connection', (ws) => {
         name: nickname,
         classId: defaultClass,
         ws,
-        shop: rollShopForClass(defaultClass),
+        shop: rollShopForClass(defaultClass, getBossHpPercent(room)),
         stash: [],
         triggerCounter: 0
       };
@@ -907,7 +1009,7 @@ wss.on('connection', (ws) => {
       if (CLASSES[msg.classId]) {
         currentPlayer.classId = msg.classId;
         if (currentRoom.status === 'lobby') {
-          currentPlayer.shop = rollShopForClass(msg.classId);
+          currentPlayer.shop = rollShopForClass(msg.classId, getBossHpPercent(currentRoom));
         }
       }
       return;
@@ -975,9 +1077,13 @@ wss.on('connection', (ws) => {
           addTeamBuff(currentRoom, 'fortify', 3);
           currentRoom.pendingEvents.push({ type: 'toast', text: `${currentPlayer.name} 發動「🛡️ 緊急鐵壁」！獲得 +38 護盾與 3 層堅壁！` });
         } else if (key === 'breathe') {
-          currentRoom.team.stamina = Math.min(currentRoom.team.maxStamina, currentRoom.team.stamina + 45);
+          currentRoom.team.stamina = Math.min(currentRoom.team.maxStamina, currentRoom.team.stamina + 38);
+          for (const it of currentRoom.boardItems) {
+            it.pantingRemaining = 0;
+            it.outOfStamina = false;
+          }
           addTeamBuff(currentRoom, 'focus', 3);
-          currentRoom.pendingEvents.push({ type: 'toast', text: `${currentPlayer.name} 發動「⚡ 戰術調息」！恢復 +45 體力與 3 層專注！` });
+          currentRoom.pendingEvents.push({ type: 'toast', text: `${currentPlayer.name} 發動「⚡ 戰術調息」！恢復 +38 體力、解除喘氣並獲得 3 層專注！` });
         }
         break;
       }
@@ -985,7 +1091,7 @@ wss.on('connection', (ws) => {
       case 'refresh_shop': {
         if (currentRoom.gold < REFRESH_COST) return sendError('全隊金幣不足，無法刷新商店！');
         currentRoom.gold -= REFRESH_COST;
-        currentPlayer.shop = rollShopForClass(currentPlayer.classId);
+        currentPlayer.shop = rollShopForClass(currentPlayer.classId, getBossHpPercent(currentRoom));
         break;
       }
 
@@ -1025,9 +1131,11 @@ wss.on('connection', (ws) => {
           removeLockRemaining: REMOVE_LOCK_DURATION,
           cdElapsed: 0,
           effectiveCooldown: def.cooldown,
+          effectiveStaminaCost: def.staminaCost,
           outOfStamina: false,
+          pantingRemaining: 0,
           adjMods: [],
-          adjSummary: { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0 }
+          adjSummary: { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
         });
         computeAdjacency(currentRoom);
         break;
@@ -1056,9 +1164,11 @@ wss.on('connection', (ws) => {
           removeLockRemaining: REMOVE_LOCK_DURATION,
           cdElapsed: 0,
           effectiveCooldown: def.cooldown,
+          effectiveStaminaCost: def.staminaCost,
           outOfStamina: false,
+          pantingRemaining: 0,
           adjMods: [],
-          adjSummary: { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0 }
+          adjSummary: { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
         });
         computeAdjacency(currentRoom);
         break;
