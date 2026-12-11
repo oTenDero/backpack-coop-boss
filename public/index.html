@@ -34,7 +34,7 @@
           <input id="input-room" type="text" maxlength="12" value="TEST01" placeholder="輸入相同代碼即可連線" />
         </div>
         <button id="btn-join" class="btn-primary">進入測試頁</button>
-        <button id="btn-open-compendium-login" type="button" class="btn-secondary btn-compendium-wide">📖 瀏覽項目圖鑑 (315)</button>
+        <button id="btn-open-compendium-login" type="button" class="btn-secondary btn-compendium-wide">📖 瀏覽項目圖鑑 (480)</button>
         <div class="login-trio-strip" aria-label="角色主題裝備與指引預覽">
           <button type="button" class="trio-mini-card" data-guide-jump="miku" title="點擊查看初音主題裝備">
             <img class="trio-mini-avatar" data-guide-img="miku" src="/src/assets/images/anime_guide_miku_1796868268318.jpg" alt="初音" referrerpolicy="no-referrer" />
@@ -60,10 +60,10 @@
       <div class="room-lobby-header">
         <div>
           <h2>程式測試 — 代碼：<span id="lobby-room-code" class="highlight">TEST01</span></h2>
-          <p class="subtitle" style="margin:4px 0 0;">各分類 55 項（20普/15稀/10史/10傳）＋40 項通用（共 315 項），支援鄰近星號與 [團隊連攜] 測試。</p>
+          <p class="subtitle" style="margin:4px 0 0;">7 大職業各 60 項（21普/16稀/12史/11傳）＋60 項通用（共 480 項），支援召喚編隊、自殘背水與 [團隊連攜]。</p>
         </div>
         <div class="lobby-header-actions">
-          <button id="btn-open-compendium-lobby" type="button" class="btn-compendium">📖 圖鑑 (315)</button>
+          <button id="btn-open-compendium-lobby" type="button" class="btn-compendium">📖 圖鑑 (480)</button>
           <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">開始測試</button>
         </div>
       </div>
@@ -110,12 +110,12 @@
       </div>
 
       <div class="lobby-section">
-        <h3>選擇職業配置（點擊查看 55 件專屬項目與 [團隊連攜]）</h3>
+        <h3>選擇職業配置（點擊查看 60 件專屬項目與 [團隊連攜]）</h3>
         <div id="class-select-grid" class="class-select-grid"></div>
       </div>
 
       <div class="controls-hint">
-        <strong>狀態與連攜規則：</strong>所有正負面狀態每 2 秒自然衰減 1 層｜【回生】與【腐化】共存每秒觸發 50%【血蝕反應】｜<kbd>Space</kbd> 戰術暫停｜<kbd>R</kbd> / <kbd>右鍵</kbd> 旋轉 90°
+        <strong>攻防與流派規則：</strong>護盾最多抵擋 85% 傷害（15% 必扣本體 HP，凸顯回血與血量上限價值）｜護盾上限＝1.5×最大血量｜Boss 第 3 階段起時間加速狂暴｜<kbd>Space</kbd> 暫停｜<kbd>R</kbd> / <kbd>右鍵</kbd> 旋轉
       </div>
     </div>
   </div>
@@ -189,8 +189,9 @@
         <div class="hud-box team-box" id="team-hud-box">
           <div class="hud-title">
             <span>🛡️ 全隊狀態</span>
-            <span class="shield-badge">護盾: <strong id="team-shield">0</strong></span>
+            <span class="shield-badge" title="護盾最多抵擋 85% 傷害（15% 穿盾扣血），上限為最大血量 1.5 倍">護盾: <strong id="team-shield">0</strong><span id="team-shield-cap" class="shield-cap-txt"> / 480</span></span>
           </div>
+          <div id="team-mechanics-row" class="team-mechanics-row hidden"></div>
           <div class="bar-wrap hp-bar-wrap" id="team-hp-bar-wrap">
             <div id="team-hp-ghost" class="bar-fill team-hp-ghost"></div>
             <div id="team-hp-fill" class="bar-fill team-hp-fill"></div>
@@ -222,9 +223,10 @@
           </div>
           <div class="board-right-meta">
             <span id="toast-msg" class="toast-msg"></span>
-            <span class="board-ctrl-hint">右鍵/按L鎖定防突變 · 拖曳按R旋轉 · 手機另指旋轉</span>
+            <span class="board-ctrl-hint">外框＝玩家色 · 格角徽章＝品質 · 右鍵/L鎖定防突變 · 拖曳按R旋轉</span>
           </div>
         </div>
+        <div id="summon-fleet-strip" class="summon-fleet-strip hidden" aria-label="召靈師召喚編隊（上限 6 隻，滿編合體升階）"></div>
         <div class="canvas-wrapper">
           <canvas id="board-canvas"></canvas>
           <div id="board-sticker-layer" class="board-sticker-layer" aria-hidden="true"></div>
@@ -252,26 +254,68 @@
               <span class="shop-gold-pill" title="每位玩家獨立個人金幣，買牌、刷新與賣出皆互不干涉">
                 個人💰 <strong id="hud-gold">30</strong>
               </span>
-              <div id="shop-rarity-odds" class="shop-rarity-odds" aria-live="polite" title="依 Boss 當前剩餘血量百分比即時調整稀有度機率">
-                <span class="odds-prefix">Boss 100%</span>
-                <span class="odds-item rarity-common">普通 65%</span>
+              <div id="shop-rarity-odds" class="shop-rarity-odds" aria-live="polite" title="商店品質機率固定，可花金幣升級商店（Lv.0→Lv.10 最終 10/40/30/20%）">
+                <span class="odds-prefix">商店 Lv.0/10</span>
+                <span class="odds-item rarity-common">普通 50%</span>
                 <span class="odds-sep">|</span>
-                <span class="odds-item rarity-rare">稀有 25%</span>
+                <span class="odds-item rarity-rare">稀有 35%</span>
                 <span class="odds-sep">|</span>
-                <span class="odds-item rarity-epic">史詩 8%</span>
+                <span class="odds-item rarity-epic">史詩 10%</span>
                 <span class="odds-sep">|</span>
-                <span class="odds-item rarity-legendary">傳說 2%</span>
+                <span class="odds-item rarity-legendary">傳說 5%</span>
               </div>
             </div>
             <div class="shop-action-group">
               <span id="shop-auto-refresh-tag" class="shop-auto-refresh-tag" title="商店每 15 秒免費自動刷新一次">⏱️ 15s 免費刷新</span>
+              <button id="btn-shop-upgrade" type="button" class="btn-shop-upgrade" title="升級個人商店品質機率（最多 Lv.10，最終 普通10% / 稀有40% / 史詩30% / 傳說20%）">⬆️ 升商店 Lv.0/10 (8💰)</button>
+              <button id="btn-hp-upgrade" type="button" class="btn-hp-upgrade" title="消耗個人金幣強化體質：全隊血量上限 +50 並立即回復 +50 HP（抗住 Boss 高傷必備）">❤️ 血量上限 +50 (10💰)</button>
               <button id="btn-gold-upgrade" type="button" class="btn-upgrade" title="滿版後消耗個人金幣純強化個人裝備效能（無冷卻加速防卡頓），並為全隊補 +10 護盾">⚒️ 淬鍊 Lv.0 (12💰)</button>
-              <button id="btn-refresh" class="btn-gold">刷新商店 (2💰)</button>
+              <button id="btn-refresh" class="btn-gold">刷新 (2💰)</button>
             </div>
           </div>
           <div id="shop-list" class="item-slots"></div>
         </section>
       </section>
+
+      <!-- 3.5 左側主戰角色動態舞台（桌機停駐於棋盤左側留白區，隨出招／暴擊／連攜／受擊即時演出動作） -->
+      <aside id="main-fighter-dock" class="main-fighter-dock" data-fighter="miku" data-action="idle" aria-label="主戰角色動態舞台">
+        <div class="main-fighter-head">
+          <div class="main-fighter-title-row">
+            <span class="mf-kicker">⚔️ 主戰</span>
+            <strong id="main-fighter-name" class="mf-name">初音・蒼音歌姬</strong>
+          </div>
+          <button id="btn-toggle-main-fighter" type="button" class="bg-collapse-btn" title="收合／展開主戰舞台" aria-label="收合主戰舞台">−</button>
+        </div>
+        <div class="main-fighter-switchers" role="group" aria-label="切換主戰角色">
+          <button type="button" class="mf-switch-btn active" data-fighter-select="miku">初音</button>
+          <button type="button" class="mf-switch-btn" data-fighter-select="yumeko">夢子</button>
+          <button type="button" class="mf-switch-btn" data-fighter-select="remilia">蕾米</button>
+          <button type="button" class="mf-switch-btn" data-fighter-select="flandre">芙蘭</button>
+          <button type="button" class="mf-switch-btn" data-fighter-select="reimu">靈夢</button>
+        </div>
+        <div class="main-fighter-body">
+          <div id="main-fighter-stage" class="main-fighter-stage" role="button" tabindex="0" title="點擊與主戰角色互動演出">
+            <div class="mf-stage-halo" aria-hidden="true"></div>
+            <div class="mf-shockwave-ring" aria-hidden="true"></div>
+            <img id="main-fighter-img" class="mf-character-img" src="/src/assets/images/fighter_miku_1796908484599.jpg" alt="主戰角色：初音" referrerpolicy="no-referrer" />
+            <svg class="mf-slash-svg" viewBox="0 0 220 260" aria-hidden="true">
+              <path class="mf-slash-arc mf-slash-1" d="M24,210 Q118,125 204,34" fill="none" stroke-linecap="round" />
+              <path class="mf-slash-arc mf-slash-2" d="M36,232 Q132,148 212,62" fill="none" stroke-linecap="round" />
+            </svg>
+            <div id="main-fighter-particles" class="mf-particles" aria-hidden="true"></div>
+            <div id="main-fighter-speech" class="mf-speech hidden" aria-live="polite">蒼音連奏♪</div>
+            <div class="mf-stage-scrim" aria-hidden="true"></div>
+            <div class="mf-stage-caption">
+              <span id="main-fighter-role" class="mf-role-text">音律連奏主戰</span>
+              <span id="main-fighter-state-label" class="mf-state-text">待機蓄勢</span>
+            </div>
+          </div>
+          <div class="main-fighter-actions">
+            <button id="btn-fighter-demo-action" type="button" class="bg-act-btn">⚡ 動作演出</button>
+            <button id="btn-fighter-view-items" type="button" class="bg-act-btn accent">✨ 主題裝備</button>
+          </div>
+        </div>
+      </aside>
 
       <!-- 4. 動態指引看板娘（桌機停駐於棋盤右側留白區，手機退至操作區下方不擋拖曳） -->
       <aside id="battle-guide-dock" class="battle-guide-dock" data-guide="miku" data-mood="happy" aria-label="即時戰術指引夥伴">
@@ -323,7 +367,7 @@
             </select>
           </label>
           <button id="btn-switch-class" type="button" class="btn-secondary" title="隨時選擇或更換你的個人職業（僅刷新自己的商店，不影響隊友戰鬥）">🎭 職業</button>
-          <button id="btn-open-compendium-hud" type="button" class="btn-secondary btn-compendium-mini" title="開啟 315 件道具圖鑑">📖 圖鑑</button>
+          <button id="btn-open-compendium-hud" type="button" class="btn-secondary btn-compendium-mini" title="開啟 480 件道具圖鑑">📖 圖鑑</button>
           <button id="btn-mute" class="btn-secondary btn-mute" title="切換戰鬥音效（內建防爆音限流混音）">🔊 音效</button>
           <button id="btn-back-lobby" class="btn-secondary" title="僅自己離開此房間，不會重開或打斷隊友的戰鬥">🚪 離開</button>
           <button id="btn-restart" class="btn-secondary">重開</button>
@@ -382,7 +426,7 @@
     <div class="compendium-panel">
       <div class="compendium-header">
         <div>
-          <h2 id="compendium-title">📖 項目圖鑑 (315)</h2>
+          <h2 id="compendium-title">📖 項目圖鑑 (480)</h2>
           <div id="compendium-pool-stats" class="compendium-pool-stats"></div>
         </div>
         <button id="btn-close-compendium" type="button" class="btn-secondary btn-close-compendium" aria-label="關閉道具圖鑑">✕ 關閉 (ESC)</button>
@@ -393,16 +437,24 @@
       <div id="compendium-trio-row" class="compendium-trio-row" aria-label="人氣角色主題裝備快速篩選">
         <span class="trio-row-label">角色主題捷徑：</span>
         <button type="button" class="trio-filter-chip" data-trio-filter="miku">
-          <img data-guide-img="miku" src="/src/assets/images/anime_guide_miku_1796868268318.jpg" alt="初音" referrerpolicy="no-referrer" />
-          <span>🎵 初音・蒼音大蔥 (3)</span>
+          <img data-guide-img="miku" src="/src/assets/images/fighter_miku_1796908484599.jpg" alt="初音" referrerpolicy="no-referrer" />
+          <span>🎵 初音・蒼音 (7)</span>
         </button>
         <button type="button" class="trio-filter-chip" data-trio-filter="yumeko">
-          <img data-guide-img="yumeko" src="/src/assets/images/anime_guide_yumeko_1796868268585.jpg" alt="夢子" referrerpolicy="no-referrer" />
-          <span>🃏 夢子・緋瞳王牌 (3)</span>
+          <img data-guide-img="yumeko" src="/src/assets/images/fighter_yumeko_1796908491011.jpg" alt="夢子" referrerpolicy="no-referrer" />
+          <span>🃏 夢子・緋瞳 (7)</span>
         </button>
         <button type="button" class="trio-filter-chip" data-trio-filter="remilia">
-          <img data-guide-img="remilia" src="/src/assets/images/anime_guide_remilia_1796868269023.jpg" alt="蕾米" referrerpolicy="no-referrer" />
-          <span>🦇 蕾米・紅魔神槍 (4)</span>
+          <img data-guide-img="remilia" src="/src/assets/images/fighter_remilia_1796908484728.jpg" alt="蕾米" referrerpolicy="no-referrer" />
+          <span>🦇 蕾米・紅魔 (8)</span>
+        </button>
+        <button type="button" class="trio-filter-chip" data-trio-filter="flandre">
+          <img src="/src/assets/images/fighter_flandre_1796908485761.jpg" alt="芙蘭" referrerpolicy="no-referrer" />
+          <span>🌈 芙蘭・晶翼 (4)</span>
+        </button>
+        <button type="button" class="trio-filter-chip" data-trio-filter="reimu">
+          <img src="/src/assets/images/fighter_reimu_1796908489195.jpg" alt="靈夢" referrerpolicy="no-referrer" />
+          <span>☯️ 靈夢・博麗 (4)</span>
         </button>
       </div>
 
@@ -427,22 +479,22 @@
 
         <button id="compendium-coop-toggle" type="button" class="seg-btn coop-toggle-btn">✨ 僅顯示 [團隊連攜]</button>
 
-        <input id="compendium-search" class="compendium-search" type="search" placeholder="搜尋名稱或詞條（如：大蔥、血蝕、尖刺）" aria-label="搜尋道具" />
+        <input id="compendium-search" class="compendium-search" type="search" placeholder="搜尋名稱或詞條（如：大蔥、芙蘭、靈夢、血蝕）" aria-label="搜尋道具" />
 
-        <div id="compendium-result-count" class="compendium-result-count">顯示 315 / 315 件</div>
+        <div id="compendium-result-count" class="compendium-result-count">顯示 480 / 480 件</div>
       </div>
 
       <div id="compendium-grid" class="compendium-grid"></div>
     </div>
   </div>
 
-  <!-- 命運大輪盤（消耗 2 星塵觸發紫色輪盤轉動與混沌突變演出） -->
-  <div id="chaos-roulette-overlay" class="chaos-roulette-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="roulette-title">
+  <!-- 命運大輪盤（停駐左側空位，不遮擋主棋盤，可邊轉邊擺裝） -->
+  <div id="chaos-roulette-overlay" class="chaos-roulette-overlay hidden" role="region" aria-labelledby="roulette-title">
     <div class="chaos-roulette-card">
       <div class="roulette-header">
         <div class="roulette-title-wrap">
-          <span class="roulette-pill">✨ 消耗 2 混沌星塵</span>
-          <h3 id="roulette-title">🌀 命運大輪盤・混沌突變</h3>
+          <span class="roulette-pill">✨ 2星塵</span>
+          <h3 id="roulette-title">🌀 命運大輪盤</h3>
         </div>
         <button id="btn-close-roulette" type="button" class="roulette-close-btn" aria-label="關閉輪盤">✕</button>
       </div>
@@ -472,17 +524,31 @@
     </div>
   </div>
 
-  <!-- 戰鬥文字紀錄抽屜（預設收合零卡頓，滑鼠移上傷害列可顯示完整計算公式） -->
-  <aside id="combat-log-panel" class="combat-log-panel hidden" role="region" aria-label="戰鬥文字紀錄">
+  <!-- 詳細分頁戰鬥日誌（停駐右側留白區不遮主棋盤：傷害統計個別武器DPS / 受擊紀錄 / 護盾回復 / 全部明細） -->
+  <aside id="combat-log-panel" class="combat-log-panel hidden" role="region" aria-label="詳細戰鬥日誌">
     <div class="combat-log-header">
       <div class="combat-log-title-wrap">
-        <span>📜 戰鬥紀錄</span>
-        <span class="combat-log-hint">滑鼠移至傷害列可看公式</span>
+        <span>📜 詳細戰報</span>
+        <span class="combat-log-hint">懸停看公式</span>
       </div>
       <div class="combat-log-actions">
-        <button id="btn-clear-combat-log" type="button" class="combat-log-mini-btn" title="清除畫面紀錄">清空</button>
+        <button id="btn-clear-combat-log" type="button" class="combat-log-mini-btn" title="清除畫面文字明細">清空</button>
         <button id="btn-close-combat-log" type="button" class="combat-log-mini-btn" title="關閉戰報">✕</button>
       </div>
+    </div>
+    <div id="combat-log-tabs" class="combat-log-tabs" role="tablist" aria-label="戰鬥日誌分頁">
+      <button type="button" class="clog-tab-btn active" data-clog-tab="damage_stats" role="tab" aria-selected="true">⚔️ 傷害統計</button>
+      <button type="button" class="clog-tab-btn" data-clog-tab="incoming" role="tab" aria-selected="false">🩸 受擊紀錄</button>
+      <button type="button" class="clog-tab-btn" data-clog-tab="sustain" role="tab" aria-selected="false">🛡️ 護盾/回復</button>
+      <button type="button" class="clog-tab-btn" data-clog-tab="all" role="tab" aria-selected="false">📜 全部明細</button>
+    </div>
+    <div id="combat-log-summary" class="combat-log-summary"></div>
+    <div id="combat-log-scope-bar" class="combat-log-scope-bar">
+      <div class="clog-scope-group" role="group" aria-label="傷害統計範圍">
+        <button type="button" class="clog-scope-btn active" data-clog-scope="mine">只看我的來源</button>
+        <button type="button" class="clog-scope-btn" data-clog-scope="all">全隊來源</button>
+      </div>
+      <span id="combat-log-source-count" class="clog-source-count">0 項來源</span>
     </div>
     <div id="combat-log-list" class="combat-log-list" role="log"></div>
   </aside>
@@ -557,6 +623,8 @@
   <script src="/shared/items/rangerItems.js"></script>
   <script src="/shared/items/arcanistItems.js"></script>
   <script src="/shared/items/alchemistItems.js"></script>
+  <script src="/shared/items/summonerItems.js"></script>
+  <script src="/shared/items/bloodmageItems.js"></script>
   <script src="/shared/items/sharedItems.js"></script>
   <script src="/shared/classesAndItems.js"></script>
   <script src="animeAssets.js"></script>

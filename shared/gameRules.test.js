@@ -21,13 +21,13 @@ const {
   COOP_ITEMS
 } = require('./classesAndItems');
 
-test('exact 315-item pool counts: 5 classes x (20C/15R/10E/10L) + shared (10C/10R/10E/10L)', () => {
+test('exact 480-item pool counts: 7 classes x (21C/16R/12E/11L) + shared (15C/15R/15E/15L)', () => {
   const classIds = Object.keys(CLASSES);
-  assert.equal(classIds.length, 5);
+  assert.equal(classIds.length, 7);
 
-  const expectedClassCounts = { common: 20, rare: 15, epic: 10, legendary: 10 };
+  const expectedClassCounts = { common: 21, rare: 16, epic: 12, legendary: 11 };
   for (const cid of classIds) {
-    assert.equal(CLASS_ITEMS[cid].length, 55, `${cid} should have 55 exclusive items`);
+    assert.equal(CLASS_ITEMS[cid].length, 60, `${cid} should have 60 exclusive items`);
     for (const r of RARITY_ORDER) {
       assert.equal(
         CLASS_ITEMS_BY_RARITY[cid][r].length,
@@ -37,12 +37,12 @@ test('exact 315-item pool counts: 5 classes x (20C/15R/10E/10L) + shared (10C/10
     }
   }
 
-  assert.equal(SHARED_ITEMS.length, 40, 'shared pool should have 40 items');
+  assert.equal(SHARED_ITEMS.length, 60, 'shared pool should have 60 items');
   for (const r of RARITY_ORDER) {
-    assert.equal(SHARED_ITEMS_BY_RARITY[r].length, 10, `shared ${r} should have exactly 10 items`);
+    assert.equal(SHARED_ITEMS_BY_RARITY[r].length, 15, `shared ${r} should have exactly 15 items`);
   }
 
-  assert.equal(Object.keys(ITEM_DEFS).length, 315, 'total distinct items must be 315');
+  assert.equal(Object.keys(ITEM_DEFS).length, 480, 'total distinct items must be 480');
 });
 
 test('strict weapon ratio: only 1-2 weapons per rarity in every class and shared pool', () => {
@@ -79,15 +79,22 @@ test('monotonous shock/freeze mechanics are retired and every class has >= 3 Co-
     const coopCount = CLASS_ITEMS[cid].filter((k) => Boolean(ITEM_DEFS[k].coopSynergy)).length;
     assert.ok(coopCount >= 3, `${cid} must have at least 3 Co-op Synergy items (got ${coopCount})`);
   }
-  assert.ok(COOP_ITEMS.length >= 17, 'expected >= 17 total Co-op Synergy items');
+  assert.ok(COOP_ITEMS.length >= 27, 'expected >= 27 total Co-op Synergy items across 7 classes + shared');
 });
 
-test('class-weighted shop roll favors own class core items while scaling rarity with Boss HP', () => {
-  const fullOdds = getShopRarityOdds(100);
-  const lowOdds = getShopRarityOdds(15);
-  assert.equal(fullOdds.common + fullOdds.rare + fullOdds.epic + fullOdds.legendary, 100);
-  assert.equal(lowOdds.common + lowOdds.rare + lowOdds.epic + lowOdds.legendary, 100);
-  assert.ok(lowOdds.epic + lowOdds.legendary > fullOdds.epic + fullOdds.legendary + 35);
+test('class-weighted shop roll favors own class core items with fixed shopLevel rarity odds (Lv.0..10)', () => {
+  const lv0Odds = getShopRarityOdds(0);
+  const lv10Odds = getShopRarityOdds(10);
+  assert.deepEqual(
+    { common: lv0Odds.common, rare: lv0Odds.rare, epic: lv0Odds.epic, legendary: lv0Odds.legendary },
+    { common: 50, rare: 35, epic: 10, legendary: 5 }
+  );
+  assert.deepEqual(
+    { common: lv10Odds.common, rare: lv10Odds.rare, epic: lv10Odds.epic, legendary: lv10Odds.legendary },
+    { common: 10, rare: 40, epic: 30, legendary: 20 }
+  );
+  assert.equal(lv0Odds.common + lv0Odds.rare + lv0Odds.epic + lv0Odds.legendary, 100);
+  assert.equal(lv10Odds.common + lv10Odds.rare + lv10Odds.epic + lv10Odds.legendary, 100);
 
   let seed = 1337;
   const rng = () => {
@@ -107,7 +114,7 @@ test('class-weighted shop roll favors own class core items while scaling rarity 
       sharedBuckets: SHARED_ITEMS_BY_RARITY,
       itemDefs: ITEM_DEFS,
       slotsCount: 4,
-      bossHpPercent: 40,
+      shopLevel: 5,
       rng
     });
     for (const slot of shop) {
@@ -134,7 +141,7 @@ test('co-op reaction math: blood erosion (revive x corrupt) and shield detonatio
   assert.ok(boostedErosion > baseErosion * 1.5);
 
   const shdDet = computeShieldDetonationDamage(40, 5, 1.5, 10, 0.25);
-  assert.equal(shdDet, Math.round((40 * 1.5 + 5 * 10) * 1.25));
+  assert.equal(shdDet, Math.round((40 * 1.5 + 5 * 10) * (1 + 0.25 * 0.85)));
 });
 
 test('Phase 1 stamina overload and low-HP vignette guarantees remain intact', () => {
@@ -209,23 +216,27 @@ test('Phase 3 computeChibiAnimPose transitions cleanly across idle, charge, atta
   assert.equal(panting.slashAlpha, 0);
 });
 
-test('Compendium summarizeItemPool and filterCompendiumItems accurately count and filter all 315 items', () => {
+test('Compendium summarizeItemPool and filterCompendiumItems accurately count and filter all 480 items', () => {
   const { summarizeItemPool, filterCompendiumItems } = require('./gameRules');
   const summary = summarizeItemPool(ITEM_DEFS);
 
-  assert.equal(summary.overall.total, 315);
-  assert.equal(summary.overall.common, 110);
-  assert.equal(summary.overall.rare, 85);
-  assert.equal(summary.overall.epic, 60);
-  assert.equal(summary.overall.legendary, 60);
-  assert.equal(summary.overall.coop, 17);
-  assert.equal(summary.byPool.shared.total, 40);
-  assert.equal(summary.byPool.alchemist.total, 55);
+  assert.equal(summary.overall.total, 480);
+  assert.equal(summary.overall.common, 162);
+  assert.equal(summary.overall.rare, 127);
+  assert.equal(summary.overall.epic, 99);
+  assert.equal(summary.overall.legendary, 92);
+  assert.equal(summary.overall.coop, 27);
+  assert.equal(summary.byPool.shared.total, 60);
+  assert.equal(summary.byPool.alchemist.total, 60);
+  assert.equal(summary.byPool.summoner.total, 60);
+  assert.equal(summary.byPool.bloodmage.total, 60);
 
-  assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'all' }).length, 315);
-  assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'shared', rarity: 'legendary' }).length, 10);
+  assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'all' }).length, 480);
+  assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'shared', rarity: 'legendary' }).length, 15);
   assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'berserker', type: 'weapon' }).length, 8);
-  assert.equal(filterCompendiumItems(ITEM_DEFS, { coopOnly: true }).length, 17);
+  assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'summoner', type: 'weapon' }).length, 8);
+  assert.equal(filterCompendiumItems(ITEM_DEFS, { pool: 'bloodmage', type: 'weapon' }).length, 8);
+  assert.equal(filterCompendiumItems(ITEM_DEFS, { coopOnly: true }).length, 27);
   const leekMatches = filterCompendiumItems(ITEM_DEFS, { query: '大蔥' });
   assert.ok(leekMatches.some((it) => it.key === 'sh_c01' && it.name === '蒼音大蔥'));
 });
@@ -541,7 +552,7 @@ test('15s free shop refresh, VFX intensity tiers (100/70/50/30/0), shield balanc
   assert.equal(computeShieldDecay(100, 3.0), 8);
   assert.equal(computeShieldDecay(10, 3.0), 3);
   assert.equal(computeBossShieldShredMultiplier(1), 1);
-  assert.equal(computeBossShieldShredMultiplier(3), 1.3);
+  assert.equal(computeBossShieldShredMultiplier(3), 1.4);
 
   // Damage formula breakdown string
   const formula = buildDamageFormulaBreakdown({
@@ -638,10 +649,10 @@ test('Selective status stack caps: haste/focus/weaken capped; revive/corrupt/DoT
   assert.ok(s50 > s20, `50 corrupt scale (${s50}) must exceed 20 corrupt scale (${s20})`);
   assert.ok(s100 > s50, `100 corrupt scale (${s100}) must exceed 50 corrupt scale (${s50})`);
 
-  // High-stack Revive + Corrupt produces strong Blood Erosion damage (not choked by 50 cap or 2.5x ceiling)
+  // High-stack Revive + Corrupt still scales strongly while moderated below pure DPS carry ceilings
   const oldCappedDmg = computeBloodErosionDamage(50 * 3, 20, 0.5, 0);
   const highStackDmg = computeBloodErosionDamage(120 * 3, 80, 0.5, 0);
-  assert.ok(highStackDmg > oldCappedDmg * 4, `high-stack Blood Erosion (${highStackDmg}) should scale far beyond old cap (${oldCappedDmg})`);
+  assert.ok(highStackDmg > oldCappedDmg * 3, `high-stack Blood Erosion (${highStackDmg}) should scale meaningfully beyond low stacks (${oldCappedDmg})`);
 });
 
 test('Chaos Roulette lock protection, shop slot freeze merge, Stage MVP awards, cheer reactions, and VFX budgets', () => {
@@ -740,6 +751,229 @@ test('Chaos Roulette lock protection, shop slot freeze merge, Stage MVP awards, 
   assert.equal(awards[2].playerName, 'Cara');
   assert.deepEqual(buildStageMvpAwards([]), []);
 });
+
+test('Selectable Main Fighters (Miku, Yumeko, Remilia, Flandre, Reimu): metadata, action priority, and themed items', () => {
+  const {
+    MAIN_FIGHTER_IDS,
+    MAIN_FIGHTERS,
+    normalizeMainFighterId,
+    resolveMainFighterAction,
+    filterCompendiumItems
+  } = require('./gameRules');
+
+  assert.deepEqual(MAIN_FIGHTER_IDS, ['miku', 'yumeko', 'remilia', 'flandre', 'reimu']);
+  assert.equal(normalizeMainFighterId('YUMEKO'), 'yumeko');
+  assert.equal(normalizeMainFighterId('unknown_char'), 'miku');
+
+  for (const id of MAIN_FIGHTER_IDS) {
+    const f = MAIN_FIGHTERS[id];
+    assert.ok(f && f.name && f.title && f.searchKeyword);
+    assert.ok(Array.isArray(f.particles) && f.particles.length >= 3);
+    const themed = filterCompendiumItems(ITEM_DEFS, { query: f.searchKeyword });
+    assert.ok(themed.length >= 4, `${id} keyword "${f.searchKeyword}" should match >= 4 items (got ${themed.length})`);
+  }
+
+  const atk = resolveMainFighterAction('flandre', 'attack', () => 0.1);
+  const poke = resolveMainFighterAction('flandre', 'poke', () => 0.2);
+  const hurt = resolveMainFighterAction('flandre', 'hurt', () => 0.3);
+  const crit = resolveMainFighterAction('flandre', 'crit', () => 0.4);
+  const coop = resolveMainFighterAction('flandre', 'coop', () => 0.5);
+  const vic = resolveMainFighterAction('flandre', 'victory', () => 0.6);
+
+  assert.equal(atk.fighterId, 'flandre');
+  assert.ok(atk.line && atk.line.length > 0);
+  assert.ok(vic.priority > coop.priority && coop.priority > crit.priority && crit.priority > hurt.priority && hurt.priority > poke.priority && poke.priority > atk.priority);
+});
+
+test('Shop Upgrade Lv.0..10 odds, Max HP scaling, distinct Player Colors, and per-source DPS summaries', () => {
+  const {
+    SHOP_UPGRADE_CONFIG,
+    SHOP_ODDS_BY_LEVEL,
+    PLAYER_COLORS,
+    HP_UPGRADE_CONFIG,
+    getShopUpgradeInfo,
+    getShopRarityOdds,
+    getHpUpgradeInfo,
+    computeTeamMaxHp,
+    getPlayerColorByIndex,
+    summarizeDamageSources
+  } = require('./gameRules');
+
+  // 1. All 11 shop levels (0..10) sum to 100 and progress monotonically from 50/35/10/5 to 10/40/30/20
+  assert.equal(SHOP_UPGRADE_CONFIG.maxLevel, 10);
+  assert.equal(SHOP_ODDS_BY_LEVEL.length, 11);
+  for (let lv = 0; lv <= 10; lv++) {
+    const o = getShopRarityOdds(lv);
+    assert.equal(o.shopLevel, lv);
+    assert.equal(o.common + o.rare + o.epic + o.legendary, 100, `Lv.${lv} odds must sum to 100`);
+    if (lv > 0) {
+      const prev = getShopRarityOdds(lv - 1);
+      assert.ok(o.common < prev.common, `Lv.${lv} common must decrease`);
+      assert.ok(o.rare >= prev.rare, `Lv.${lv} rare must not decrease`);
+      assert.ok(o.epic >= prev.epic, `Lv.${lv} epic must not decrease`);
+      assert.ok(o.legendary >= prev.legendary, `Lv.${lv} legendary must not decrease`);
+    }
+  }
+  const info0 = getShopUpgradeInfo(0);
+  assert.equal(info0.nextCost, 8);
+  assert.equal(info0.isMax, false);
+  assert.equal(info0.nextOdds.common, 46);
+  const info10 = getShopUpgradeInfo(10);
+  assert.equal(info10.isMax, true);
+  assert.equal(info10.nextCost, 0);
+  assert.equal(info10.nextOdds, null);
+
+  // 2. Team Max HP scaling (base 320 + stage + hp_upgrade + armor/food items)
+  const hpInfo0 = getHpUpgradeInfo(0);
+  assert.equal(hpInfo0.nextCost, 10);
+  assert.equal(hpInfo0.gainPerLevel, 50);
+  assert.equal(hpInfo0.isMax, false);
+  const hpInfoMax = getHpUpgradeInfo(HP_UPGRADE_CONFIG.maxLevelPerPlayer);
+  assert.equal(hpInfoMax.isMax, true);
+  assert.equal(hpInfoMax.nextCost, 0);
+
+  const sampleArmorKey = Object.keys(ITEM_DEFS).find((k) => ITEM_DEFS[k].type === 'armor');
+  const sampleFoodKey = Object.keys(ITEM_DEFS).find((k) => ITEM_DEFS[k].type === 'food');
+  assert.ok(sampleArmorKey && sampleFoodKey);
+
+  const hpBase = computeTeamMaxHp({ stageNum: 1, totalHpUpgradeLevels: 0, boardItems: [], itemDefs: ITEM_DEFS });
+  assert.equal(hpBase.maxHp, 320);
+
+  const hpScaled = computeTeamMaxHp({
+    stageNum: 3,
+    totalHpUpgradeLevels: 2,
+    boardItems: [{ key: sampleArmorKey }, { key: sampleArmorKey }, { key: sampleFoodKey }],
+    itemDefs: ITEM_DEFS
+  });
+  assert.equal(hpScaled.stageBonus, 70);
+  assert.equal(hpScaled.upgradeBonus, 100);
+  assert.equal(hpScaled.boardBonus, 18 * 2 + 12);
+  assert.equal(hpScaled.maxHp, 320 + 70 + 100 + 48);
+
+  // 3. Distinct player colors with wrap-around
+  assert.equal(new Set(PLAYER_COLORS).size, PLAYER_COLORS.length);
+  assert.ok(PLAYER_COLORS.length >= 8);
+  assert.equal(getPlayerColorByIndex(0), PLAYER_COLORS[0]);
+  assert.equal(getPlayerColorByIndex(PLAYER_COLORS.length), PLAYER_COLORS[0]);
+
+  // 4. Per-weapon & non-item damage source summaries (3 weapons + 1 DoT -> 4 distinct sorted rows)
+  const summary = summarizeDamageSources([
+    { sourceKey: 'item:u1', sourceType: 'item', itemId: 'u1', name: '蒼音大蔥', slotLabel: '#1', rarity: 'common', playerId: 'p1', playerName: 'Tester', playerColor: PLAYER_COLORS[0], totalDamage: 1200, recentDamage: 250, hits: 10, crits: 2, maxHit: 210, firstSeenAt: 0 },
+    { sourceKey: 'item:u2', sourceType: 'item', itemId: 'u2', name: '蒼音大蔥', slotLabel: '#2', rarity: 'common', playerId: 'p1', playerName: 'Tester', playerColor: PLAYER_COLORS[0], totalDamage: 1800, recentDamage: 400, hits: 12, crits: 6, maxHit: 320, firstSeenAt: 0 },
+    { sourceKey: 'item:u3', sourceType: 'item', itemId: 'u3', name: '紅魔神槍', slotLabel: '', rarity: 'legendary', playerId: 'p2', playerName: 'Ally', playerColor: PLAYER_COLORS[1], totalDamage: 600, recentDamage: 150, hits: 4, crits: 1, maxHit: 240, firstSeenAt: 5 },
+    { sourceKey: 'dot:bleed', sourceType: 'dot', name: '流血', rarity: 'rare', playerId: null, playerName: '團隊狀態', totalDamage: 400, recentDamage: 100, hits: 8, crits: 0, maxHit: 60, firstSeenAt: 0 }
+  ], 10, 5);
+
+  assert.equal(summary.length, 4);
+  assert.equal(summary[0].sourceKey, 'item:u2');
+  assert.equal(summary[0].slotLabel, '#2');
+  assert.equal(summary[0].liveDps, 80);
+  assert.equal(summary[0].avgDps, 180);
+  assert.equal(summary[0].sharePct, 45);
+  assert.equal(summary[0].critRate, 50);
+
+  assert.equal(summary[1].sourceKey, 'item:u1');
+  assert.equal(summary[1].slotLabel, '#1');
+  assert.equal(summary[1].sharePct, 30);
+
+  assert.equal(summary[2].sourceKey, 'item:u3');
+  assert.equal(summary[2].avgDps, 120); // 600 / (10 - 5) = 120
+  assert.equal(summary[3].sourceKey, 'dot:bleed');
+  assert.equal(summary[3].sharePct, 10);
+});
+
+test('7-Class Overhaul: 85% shield leak, shield cap, Boss enrage, Arcanist backlash, O(6) Summon Fleet, and Bloodmage self-sacrifice', () => {
+  const {
+    computeTeamMaxHp,
+    computeMaxTeamShield,
+    resolveIncomingDamageWithShieldLeak,
+    computeBossPhaseAttack,
+    computeArcanistCleanseDefense,
+    SUMMON_FLEET_CONFIG,
+    upsertSummonUnit,
+    computeSummonOutput,
+    BLOODMAGE_CONFIG,
+    computeBloodmageMissingHpMultiplier,
+    computeSelfSacrificeOutcome
+  } = require('./gameRules');
+
+  // 1. Berserker +60 Team Max HP & 1.5x Shield Cap
+  const hpWithZerk = computeTeamMaxHp({ stageNum: 1, berserkerCount: 1 });
+  assert.equal(hpWithZerk.classBonus, 60);
+  assert.equal(hpWithZerk.maxHp, 380);
+  assert.equal(computeMaxTeamShield(380), 570);
+
+  // 2. 85% Shield Block + 15% Mandatory HP Leak
+  const fullShieldHit = resolveIncomingDamageWithShieldLeak(100, 300, 1.0);
+  assert.equal(fullShieldHit.blocked, 85);
+  assert.equal(fullShieldHit.hpLost, 15, '15% damage must always leak to HP even with huge shield');
+  assert.equal(fullShieldHit.shieldRemaining, 215);
+
+  const partialShieldHit = resolveIncomingDamageWithShieldLeak(100, 40, 1.0);
+  assert.equal(partialShieldHit.blocked, 40);
+  assert.equal(partialShieldHit.hpLost, 60);
+  assert.equal(partialShieldHit.shieldRemaining, 0);
+
+  const noShieldHit = resolveIncomingDamageWithShieldLeak(100, 0, 1.0);
+  assert.equal(noShieldHit.blocked, 0);
+  assert.equal(noShieldHit.hpLost, 100);
+
+  // 3. Boss Accelerating Enrage (Phase 3+ scales faster than linear)
+  const p1 = computeBossPhaseAttack(40, 20, 1);
+  const p2 = computeBossPhaseAttack(40, 20, 2);
+  const p3 = computeBossPhaseAttack(40, 20, 3);
+  const p5 = computeBossPhaseAttack(40, 20, 5);
+  assert.equal(p1, 40);
+  assert.equal(p2, 60);
+  assert.ok(p3 > 80, `Phase 3 (${p3}) must exceed linear 80 due to time enrage`);
+  assert.ok(p5 > 120 * 1.4, `Phase 5 (${p5}) must accelerate sharply to discourage stalling`);
+
+  // 4. Arcanist Anti-Cleanse + Cleanse Backlash
+  const noArc = computeArcanistCleanseDefense({ baseCleanseRatio: 0.70, arcanistCount: 0, totalCleansedStacks: 20 });
+  assert.equal(noArc.effectiveCleanseRatio, 0.7);
+  assert.equal(noArc.backlashDamage, 0);
+
+  const oneArc = computeArcanistCleanseDefense({ baseCleanseRatio: 0.70, arcanistCount: 1, resonanceStacks: 10, totalCleansedStacks: 15 });
+  assert.ok(oneArc.effectiveCleanseRatio < 0.45, 'Arcanist must suppress Boss cleanse by 42%');
+  assert.ok(oneArc.backlashDamage >= 250, `Arcanist cleanse backlash (${oneArc.backlashDamage}) must punish Boss cleanses`);
+
+  // 5. Summoner O(6) Summon Fleet cap + Auto-Merge Tier Upgrade (Lv.1 -> Lv.5)
+  const fleet = [];
+  const types = ['spirit_blade', 'stone_golem', 'sylph_wisp', 'ember_chick', 'volt_drone', 'astral_dragon'];
+  for (const t of types) {
+    const r = upsertSummonUnit(fleet, { typeId: t, ownerId: 'p1' }, 10);
+    assert.equal(r.action, 'spawned');
+  }
+  assert.equal(fleet.length, SUMMON_FLEET_CONFIG.maxActiveSummons);
+
+  // Adding duplicate or 7th summon MUST merge & upgrade tier instead of exceeding 6 units
+  const mergeRes = upsertSummonUnit(fleet, { typeId: 'spirit_blade', ownerId: 'p1' }, 12);
+  assert.equal(fleet.length, 6, 'fleet must strictly stay capped at 6 units for O(6) performance');
+  assert.equal(mergeRes.action, 'upgraded');
+  assert.equal(mergeRes.unit.tier, 2);
+
+  const lv1Out = computeSummonOutput({ typeId: 'spirit_blade', tier: 1 }, 0, 0, 0);
+  const lv5Out = computeSummonOutput({ typeId: 'spirit_blade', tier: 5 }, 10, 10, 5);
+  assert.ok(lv5Out.dmg > lv1Out.dmg * 3, 'Lv.5 summon with Spirit stacks must scale dramatically');
+
+  // 6. Bloodmage Self-Sacrifice safety floor (8% Max HP), Blood Shield conversion & Missing-HP Multiplier
+  assert.equal(computeBloodmageMissingHpMultiplier(400, 400), 1);
+  const lowMult = computeBloodmageMissingHpMultiplier(60, 400);
+  assert.ok(lowMult >= 1.95 && lowMult <= 2.0, `low HP Bloodmage multiplier (${lowMult}) should reach ~1.98x`);
+
+  const sacNormal = computeSelfSacrificeOutcome(400, 400, 0.08, BLOODMAGE_CONFIG.bloodShieldConvert);
+  assert.equal(sacNormal.actualLost, 32);
+  assert.equal(sacNormal.nextHp, 368);
+  assert.equal(sacNormal.shieldGained, Math.round(32 * 0.65));
+  assert.ok(sacNormal.pactStacks >= 1);
+
+  const sacFloor = computeSelfSacrificeOutcome(30, 400, 0.10, BLOODMAGE_CONFIG.bloodShieldConvert);
+  assert.equal(sacFloor.actualLost, 0, 'self-sacrifice must NEVER drop HP below 8% safety floor (32 HP)');
+  assert.equal(sacFloor.nextHp, 32);
+});
+
+
+
 
 
 

@@ -18,13 +18,23 @@
       paladin:   { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.425, cropY: 0.22, cropW: 0.165, cropH: 0.34, bgPos: '50% 33%', accent: '#38bdf8', label: '銀翼聖盾姬' },
       ranger:    { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.085, cropY: 0.23, cropW: 0.165, cropH: 0.34, bgPos: '15% 34%', accent: '#2dd4bf', label: '蒼音蔥歌姬' },
       arcanist:  { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.625, cropY: 0.22, cropW: 0.165, cropH: 0.34, bgPos: '71% 33%', accent: '#c084fc', label: '幻想巫女姬' },
-      alchemist: { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.790, cropY: 0.22, cropW: 0.165, cropH: 0.34, bgPos: '88% 34%', accent: '#a855f7', label: '紫羅煉金姬' }
+      alchemist: { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.790, cropY: 0.22, cropW: 0.165, cropH: 0.34, bgPos: '88% 34%', accent: '#eab308', label: '紫羅草藥姬' },
+      summoner:  { src: '/src/assets/images/class_summoner_portrait_1796951994927.jpg', isFullPortrait: true, bgPos: '50% 24%', accent: '#06b6d4', label: '星靈召靈姬' },
+      bloodmage: { src: '/src/assets/images/class_bloodmage_portrait_1796951995705.jpg', isFullPortrait: true, bgPos: '50% 24%', accent: '#e11d48', label: '猩紅血契姬' }
     },
     // 三大看板指引精靈（初音 / 夢子 / 東方蕾米）高解析獨立立繪
     guides: {
       miku:    '/src/assets/images/anime_guide_miku_1796868268318.jpg',
       yumeko:  '/src/assets/images/anime_guide_yumeko_1796868268585.jpg',
       remilia: '/src/assets/images/anime_guide_remilia_1796868269023.jpg'
+    },
+    // 棋盤左側 5 位「主戰角色」全身戰鬥立繪（初音 / 夢子 / 蕾米 / 芙蘭 / 靈夢）
+    fighters: {
+      miku:    '/src/assets/images/fighter_miku_1796908484599.jpg',
+      yumeko:  '/src/assets/images/fighter_yumeko_1796908491011.jpg',
+      remilia: '/src/assets/images/fighter_remilia_1796908484728.jpg',
+      flandre: '/src/assets/images/fighter_flandre_1796908485761.jpg',
+      reimu:   '/src/assets/images/fighter_reimu_1796908489195.jpg'
     }
   };
 
@@ -197,7 +207,9 @@
       paladin:   { hair: '#e2e8f0', eyes: '#38bdf8', ribbon: '#facc15', bg: '#0c2340' },
       ranger:    { hair: '#2dd4bf', eyes: '#06b6d4', ribbon: '#f43f5e', bg: '#06332f' },
       arcanist:  { hair: '#271929', eyes: '#ef4444', ribbon: '#dc2626', bg: '#2e1042' },
-      alchemist: { hair: '#c084fc', eyes: '#e879f9', ribbon: '#6b21a8', bg: '#220f38' }
+      alchemist: { hair: '#c084fc', eyes: '#e879f9', ribbon: '#eab308', bg: '#220f38' },
+      summoner:  { hair: '#38bdf8', eyes: '#06b6d4', ribbon: '#a855f7', bg: '#082f49' },
+      bloodmage: { hair: '#f1f5f9', eyes: '#e11d48', ribbon: '#be123c', bg: '#4c0519' }
     };
     const p = palettes[classId] || palettes.ranger;
     const svg = `
@@ -302,11 +314,26 @@
   getManagedImage(GENERATED_ASSETS.guides.miku, getClassFallbackSvg('ranger'));
   getManagedImage(GENERATED_ASSETS.guides.yumeko, getClassFallbackSvg('berserker'));
   getManagedImage(GENERATED_ASSETS.guides.remilia, getClassFallbackSvg('alchemist'));
+  getManagedImage(GENERATED_ASSETS.fighters.miku, getClassFallbackSvg('ranger'));
+  getManagedImage(GENERATED_ASSETS.fighters.yumeko, getClassFallbackSvg('berserker'));
+  getManagedImage(GENERATED_ASSETS.fighters.remilia, getClassFallbackSvg('alchemist'));
+  getManagedImage(GENERATED_ASSETS.fighters.flandre, getClassFallbackSvg('berserker'));
+  getManagedImage(GENERATED_ASSETS.fighters.reimu, getClassFallbackSvg('arcanist'));
+  getManagedImage(GENERATED_ASSETS.classAvatars.summoner.src, getClassFallbackSvg('summoner'));
+  getManagedImage(GENERATED_ASSETS.classAvatars.bloodmage.src, getClassFallbackSvg('bloodmage'));
 
   function getGuideFallbackSvg(guideId) {
     if (guideId === 'miku') return getClassFallbackSvg('ranger');
     if (guideId === 'yumeko') return getClassFallbackSvg('berserker');
     return getClassFallbackSvg('alchemist');
+  }
+
+  function getFighterFallbackSvg(fighterId) {
+    if (fighterId === 'miku') return getClassFallbackSvg('ranger');
+    if (fighterId === 'yumeko') return getClassFallbackSvg('berserker');
+    if (fighterId === 'remilia') return getClassFallbackSvg('alchemist');
+    if (fighterId === 'flandre') return getClassFallbackSvg('berserker');
+    return getClassFallbackSvg('arcanist');
   }
 
   window.AnimeAssets = {
@@ -317,6 +344,7 @@
     getClassFallbackSvg,
     getBossFallbackSvg,
     getGuideFallbackSvg,
+    getFighterFallbackSvg,
     getManagedImage,
     attachSafeImgFallback
   };

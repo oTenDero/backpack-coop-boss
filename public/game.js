@@ -3,7 +3,14 @@
     RARITY_DEFS,
     KEYWORD_STYLES,
     ANIME_TRIO_GUIDES,
+    MAIN_FIGHTER_IDS,
+    MAIN_FIGHTERS,
+    normalizeMainFighterId,
+    resolveMainFighterAction,
+    getShopUpgradeInfo,
     getShopRarityOdds,
+    getHpUpgradeInfo,
+    PLAYER_COLORS,
     computeLowHpVignetteParams,
     summarizeItemPool,
     filterCompendiumItems,
@@ -30,6 +37,7 @@
     getClassFallbackSvg,
     getBossFallbackSvg,
     getGuideFallbackSvg,
+    getFighterFallbackSvg,
     getManagedImage,
     attachSafeImgFallback
   } = window.AnimeAssets;
@@ -173,6 +181,8 @@
   const btnNextStage = document.getElementById('btn-next-stage');
   const btnPause = document.getElementById('btn-pause');
   const btnMute = document.getElementById('btn-mute');
+  const btnShopUpgrade = document.getElementById('btn-shop-upgrade');
+  const btnHpUpgrade = document.getElementById('btn-hp-upgrade');
   const btnGoldUpgrade = document.getElementById('btn-gold-upgrade');
   const btnRefresh = document.getElementById('btn-refresh');
   const btnRestart = document.getElementById('btn-restart');
@@ -181,9 +191,14 @@
   const vfxLevelSelectEl = document.getElementById('vfx-level-select');
   const shopAutoRefreshTagEl = document.getElementById('shop-auto-refresh-tag');
   const dpsPlayersStripEl = document.getElementById('dps-players-strip');
+  const teamHpBarWrapEl = document.getElementById('team-hp-bar-wrap');
 
   const btnToggleCombatLog = document.getElementById('btn-toggle-combat-log');
   const combatLogPanelEl = document.getElementById('combat-log-panel');
+  const combatLogTabsEl = document.getElementById('combat-log-tabs');
+  const combatLogSummaryEl = document.getElementById('combat-log-summary');
+  const combatLogScopeBarEl = document.getElementById('combat-log-scope-bar');
+  const combatLogSourceCountEl = document.getElementById('combat-log-source-count');
   const combatLogListEl = document.getElementById('combat-log-list');
   const btnClearCombatLog = document.getElementById('btn-clear-combat-log');
   const btnCloseCombatLog = document.getElementById('btn-close-combat-log');
@@ -194,6 +209,8 @@
   const btnCloseClassPicker = document.getElementById('btn-close-class-picker');
 
   const boardStickerDirector = createBoardStickerDirector();
+
+  let mainFighterReady = false;
 
   function applyVfxLevel(nextLevel) {
     vfxLevel = normalizeVfxLevel(nextLevel);
@@ -211,6 +228,11 @@
       if (screenShakeRoot) screenShakeRoot.style.transform = '';
       if (hitFlashOverlay) hitFlashOverlay.style.opacity = '0';
       if (boardStickerLayerEl) boardStickerLayerEl.innerHTML = '';
+    }
+    const mfDock = document.getElementById('main-fighter-dock');
+    if (mfDock) {
+      mfDock.classList.toggle('vfx-calm', vfxLevel === 0);
+      if (mainFighterReady) syncMainFighterParticles();
     }
   }
   applyVfxLevel(vfxLevel);
@@ -273,19 +295,23 @@
     return true;
   }
 
-  // 戰鬥文字紀錄（零卡頓設計：平時僅寫入上限 80 條的環狀陣列，展開抽屜時才渲染 DOM）
-  const MAX_CLIENT_COMBAT_LOGS = 80;
+  // 詳細分頁戰鬥日誌（平時只進環狀緩衝區零卡頓，展開後即時顯示個別武器DPS／受擊／護盾回復／明細）
+  const MAX_CLIENT_COMBAT_LOGS = 200;
+  const RARITY_SHORT_LABEL = { common: '普', rare: '稀', epic: '史', legendary: '傳' };
   let combatLogEntries = [];
   const combatLogById = new Map();
   let combatLogOpen = false;
-  let combatLogLastRenderedId = 0;
+  let combatLogTab = 'damage_stats';
+  let combatLogScope = 'mine';
+  let combatLogLastRefreshAt = 0;
 
   function resetCombatLog() {
     combatLogEntries = [];
     combatLogById.clear();
-    combatLogLastRenderedId = 0;
-    if (combatLogListEl) {
-      combatLogListEl.innerHTML = '<div class="combat-log-empty">尚無戰鬥紀錄，開戰後滑鼠移上傷害列可查看詳細公式。</div>';
+    if (combatLogOpen) {
+      renderCombatLogPanel(true);
+    } else if (combatLogListEl) {
+      combatLogListEl.innerHTML = '<div class="combat-log-empty">尚無戰鬥紀錄，開戰後切換上方分頁查看詳細統計。</div>';
     }
   }
 
@@ -302,49 +328,146 @@
       const dropped = combatLogEntries.shift();
       if (dropped) combatLogById.delete(dropped.id);
     }
-    if (added && combatLogOpen) {
+    if (added && combatLogOpen && combatLogTab !== 'damage_stats') {
       renderCombatLogPanel();
     }
   }
 
+  function filterCombatLogEntries(tab) {
+    if (tab === 'incoming') {
+      return combatLogEntries.filter((e) => e.category === 'incoming' || e.kind === 'boss_hit');
+    }
+    if (tab === 'sustain') {
+      return combatLogEntries.filter((e) => e.category === 'sustain' || e.kind === 'sustain' || e.kind === 'shield_decay');
+    }
+    return combatLogEntries;
+  }
+
+  function renderCombatLogSummary(metrics, filteredSources) {
+    if (!combatLogSummaryEl) return;
+    const m = metrics || {};
+    const inc = m.incomingStats || { totalRaw: 0, totalBlocked: 0, totalHpLost: 0, hitCount: 0, maxHit: 0 };
+    const sus = m.sustainStats || { totalShield: 0, totalHeal: 0, totalOverheal: 0, totalShieldDecay: 0 };
+
+    if (combatLogTab === 'damage_stats') {
+      const list = Array.isArray(filteredSources) ? filteredSources : [];
+      let sumDps = 0;
+      let sumTotal = 0;
+      for (const s of list) {
+        sumDps += Number(s.liveDps) || 0;
+        sumTotal += Number(s.totalDamage) || 0;
+      }
+      combatLogSummaryEl.innerHTML = `
+        <div class="clog-kpi-card"><span class="clog-kpi-label">${combatLogScope === 'mine' ? '我的即時 DPS' : '全隊即時 DPS'}</span><span class="clog-kpi-val" style="color:#fb923c">${sumDps.toFixed(1)}/s</span></div>
+        <div class="clog-kpi-card"><span class="clog-kpi-label">統計總傷害</span><span class="clog-kpi-val">${Math.round(sumTotal).toLocaleString()}</span></div>
+        <div class="clog-kpi-card"><span class="clog-kpi-label">輸出項目</span><span class="clog-kpi-val" style="color:#38bdf8">${list.length} 項</span></div>
+      `;
+      return;
+    }
+
+    if (combatLogTab === 'incoming') {
+      combatLogSummaryEl.innerHTML = `
+        <div class="clog-kpi-card"><span class="clog-kpi-label">Boss 總攻 (${inc.hitCount}次)</span><span class="clog-kpi-val" style="color:#fb7185">${Math.round(inc.totalRaw).toLocaleString()}</span></div>
+        <div class="clog-kpi-card"><span class="clog-kpi-label">護盾擋下</span><span class="clog-kpi-val" style="color:#60a5fa">${Math.round(inc.totalBlocked).toLocaleString()}</span></div>
+        <div class="clog-kpi-card"><span class="clog-kpi-label">實扣HP / 單下最高</span><span class="clog-kpi-val" style="color:#f87171">${Math.round(inc.totalHpLost)} / ${Math.round(inc.maxHit)}</span></div>
+      `;
+      return;
+    }
+
+    if (combatLogTab === 'sustain') {
+      combatLogSummaryEl.innerHTML = `
+        <div class="clog-kpi-card"><span class="clog-kpi-label">累積護盾 (${Number(m.sps || 0).toFixed(1)}/s)</span><span class="clog-kpi-val" style="color:#60a5fa">${Math.round(sus.totalShield).toLocaleString()}</span></div>
+        <div class="clog-kpi-card"><span class="clog-kpi-label">有效治療 (${Number(m.hps || 0).toFixed(1)}/s)</span><span class="clog-kpi-val" style="color:#4ade80">${Math.round(sus.totalHeal).toLocaleString()}</span></div>
+        <div class="clog-kpi-card"><span class="clog-kpi-label">溢療 / 盾衰減</span><span class="clog-kpi-val" style="color:#cbd5e1">${Math.round(sus.totalOverheal)} / -${Math.round(sus.totalShieldDecay)}</span></div>
+      `;
+      return;
+    }
+
+    combatLogSummaryEl.innerHTML = `
+      <div class="clog-kpi-card"><span class="clog-kpi-label">團隊總傷</span><span class="clog-kpi-val" style="color:#fb923c">${Math.round(m.totalDamage || 0).toLocaleString()}</span></div>
+      <div class="clog-kpi-card"><span class="clog-kpi-label">Boss 總攻</span><span class="clog-kpi-val" style="color:#fb7185">${Math.round(inc.totalRaw).toLocaleString()}</span></div>
+      <div class="clog-kpi-card"><span class="clog-kpi-label">累積盾 / 治</span><span class="clog-kpi-val" style="color:#4ade80">${Math.round(sus.totalShield)} / ${Math.round(sus.totalHeal)}</span></div>
+    `;
+  }
+
   function renderCombatLogPanel(forceFull = false) {
     if (!combatLogListEl) return;
-    if (combatLogEntries.length === 0) {
-      combatLogListEl.innerHTML = '<div class="combat-log-empty">尚無戰鬥紀錄，開戰後滑鼠移上傷害列可查看詳細公式。</div>';
-      combatLogLastRenderedId = 0;
-      return;
+    const metrics = (gameState && gameState.metrics) || {};
+
+    if (combatLogScopeBarEl) {
+      combatLogScopeBarEl.classList.toggle('hidden', combatLogTab !== 'damage_stats');
     }
 
-    const nearBottom = (combatLogListEl.scrollHeight - combatLogListEl.scrollTop - combatLogListEl.clientHeight) < 42;
-    if (forceFull || combatLogLastRenderedId === 0 || combatLogListEl.querySelector('.combat-log-empty')) {
-      const frag = document.createDocumentFragment();
-      for (const entry of combatLogEntries) {
-        frag.appendChild(createCombatLogRowEl(entry));
+    if (combatLogTab === 'damage_stats') {
+      const allSources = Array.isArray(metrics.damageSources) ? metrics.damageSources : [];
+      const filtered = combatLogScope === 'mine'
+        ? allSources.filter((s) => s.playerId === myPlayerId)
+        : allSources;
+      renderCombatLogSummary(metrics, filtered);
+      if (combatLogSourceCountEl) {
+        combatLogSourceCountEl.textContent = `${filtered.length} 項來源`;
       }
-      combatLogListEl.innerHTML = '';
-      combatLogListEl.appendChild(frag);
-      combatLogLastRenderedId = combatLogEntries[combatLogEntries.length - 1].id;
-      combatLogListEl.scrollTop = combatLogListEl.scrollHeight;
+      if (filtered.length === 0) {
+        combatLogListEl.innerHTML = combatLogScope === 'mine' && allSources.length > 0
+          ? '<div class="combat-log-empty">你的裝備尚未造成傷害，請放置武器或切換「全隊來源」查看。</div>'
+          : '<div class="combat-log-empty">尚無傷害統計資料，放置武器攻擊 Boss 後將逐一統計每把裝備與異常來源的獨立 DPS。</div>';
+        return;
+      }
+      let scopeTotal = 0;
+      for (const s of filtered) scopeTotal += Number(s.totalDamage) || 0;
+      const denom = Math.max(1, scopeTotal);
+      combatLogListEl.innerHTML = filtered
+        .map((s) => {
+          const share = Math.min(100, Number(((s.totalDamage / denom) * 100).toFixed(1)));
+          const rDef = RARITY_DEFS[s.rarity] || RARITY_DEFS.common;
+          const rShort = RARITY_SHORT_LABEL[s.rarity] || '普';
+          const slotBadge = s.slotLabel ? `<span class="clog-source-slot">${escapeHtml(s.slotLabel)}</span>` : '';
+          const critInfo = s.crits > 0 ? ` · 暴${s.critRate}%` : '';
+          const ownerTag = combatLogScope === 'all' ? ` · ${escapeHtml(s.playerName || '團隊')}` : '';
+          return `
+            <div class="clog-source-row" style="--src-color:${s.playerColor || '#38bdf8'}">
+              <div class="clog-source-bar-bg" style="width:${share}%"></div>
+              <div class="clog-source-top">
+                <div class="clog-source-name-wrap">
+                  <span class="player-color-dot" style="background:${s.playerColor || '#38bdf8'};color:${s.playerColor || '#38bdf8'}"></span>
+                  <span class="clog-source-name">${escapeHtml(s.name)}</span>
+                  ${slotBadge}
+                  <span class="clog-source-rarity" style="background:${rDef.color}">${rShort}</span>
+                </div>
+                <span class="clog-source-dps">${Number(s.liveDps || 0).toFixed(1)}/s</span>
+              </div>
+              <div class="clog-source-sub">
+                <span><strong class="clog-source-total">${Math.round(s.totalDamage).toLocaleString()}</strong> (${share}%) · 均 ${Number(s.avgDps || 0).toFixed(1)}/s</span>
+                <span>${s.hits}擊${critInfo}${ownerTag}</span>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
       return;
     }
 
+    renderCombatLogSummary(metrics, null);
+    const entries = filterCombatLogEntries(combatLogTab);
+    if (entries.length === 0) {
+      const emptyMsg = combatLogTab === 'incoming'
+        ? '尚無 Boss 攻擊紀錄。'
+        : combatLogTab === 'sustain'
+          ? '尚無護盾或治療紀錄。'
+          : '尚無戰鬥紀錄，開戰後滑鼠移上傷害列可查看詳細公式。';
+      combatLogListEl.innerHTML = `<div class="combat-log-empty">${emptyMsg}</div>`;
+      return;
+    }
+
+    const nearBottom = forceFull || (combatLogListEl.scrollHeight - combatLogListEl.scrollTop - combatLogListEl.clientHeight) < 46;
     const frag = document.createDocumentFragment();
-    let newCount = 0;
-    for (const entry of combatLogEntries) {
-      if (entry.id > combatLogLastRenderedId) {
-        frag.appendChild(createCombatLogRowEl(entry));
-        combatLogLastRenderedId = entry.id;
-        newCount++;
-      }
+    for (const entry of entries) {
+      frag.appendChild(createCombatLogRowEl(entry));
     }
-    if (newCount > 0) {
-      combatLogListEl.appendChild(frag);
-      while (combatLogListEl.children.length > MAX_CLIENT_COMBAT_LOGS) {
-        combatLogListEl.removeChild(combatLogListEl.firstChild);
-      }
-      if (nearBottom) {
-        combatLogListEl.scrollTop = combatLogListEl.scrollHeight;
-      }
+    combatLogListEl.innerHTML = '';
+    combatLogListEl.appendChild(frag);
+    if (nearBottom) {
+      combatLogListEl.scrollTop = combatLogListEl.scrollHeight;
     }
   }
 
@@ -353,8 +476,12 @@
     row.className = `combat-log-row kind-${entry.kind || 'hit'}`;
     row.dataset.logId = String(entry.id);
     const tStr = `${Number(entry.t || 0).toFixed(1)}s`;
+    const dotHtml = entry.playerColor
+      ? `<span class="player-color-dot" style="background:${entry.playerColor};color:${entry.playerColor};margin-top:3px"></span>`
+      : '';
     row.innerHTML = `
       <span class="clog-time">${tStr}</span>
+      ${dotHtml}
       <span class="clog-summary">${escapeHtml(entry.summary || '')}</span>
       ${entry.formula ? '<span class="clog-fx-badge" title="滑鼠懸停查看公式">ƒx</span>' : ''}
     `;
@@ -364,11 +491,13 @@
   function showCombatLogFormulaTooltip(entry, cx, cy) {
     if (!entry || !entry.formula) return;
     const isBoss = entry.kind === 'boss_hit';
-    const titleColor = isBoss ? '#fb7185' : entry.isCrit ? '#fde047' : entry.kind === 'coop' ? '#e879f9' : '#38bdf8';
+    const isSustain = entry.kind === 'sustain' || entry.kind === 'shield_decay';
+    const titleColor = isBoss ? '#fb7185' : isSustain ? '#4ade80' : entry.isCrit ? '#fde047' : entry.kind === 'coop' ? '#e879f9' : '#38bdf8';
+    const titleText = isBoss ? '🩸 受擊計算公式' : isSustain ? '🛡️ 護盾／回復明細' : '📜 傷害計算公式';
     tooltipEl.classList.remove('coop-tooltip');
     tooltipEl.innerHTML = `
       <div class="tooltip-head">
-        <span class="tooltip-title" style="color:${titleColor}">📜 傷害計算公式</span>
+        <span class="tooltip-title" style="color:${titleColor}">${titleText}</span>
         <span style="font-size:11px;color:#94a3b8;">${Number(entry.t || 0).toFixed(1)}s</span>
       </div>
       <div style="font-size:12px;color:#e2e8f0;margin-top:4px;">${escapeHtml(entry.summary || '')}</div>
@@ -389,6 +518,35 @@
     }
   }
 
+  if (combatLogTabsEl) {
+    combatLogTabsEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-clog-tab]');
+      if (!btn) return;
+      const nextTab = btn.dataset.clogTab;
+      if (!nextTab || nextTab === combatLogTab) return;
+      combatLogTab = nextTab;
+      combatLogTabsEl.querySelectorAll('[data-clog-tab]').forEach((b) => {
+        const active = b.dataset.clogTab === combatLogTab;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      hideTooltip();
+      renderCombatLogPanel(true);
+    });
+  }
+  if (combatLogScopeBarEl) {
+    combatLogScopeBarEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-clog-scope]');
+      if (!btn) return;
+      const nextScope = btn.dataset.clogScope;
+      if (!nextScope || nextScope === combatLogScope) return;
+      combatLogScope = nextScope;
+      combatLogScopeBarEl.querySelectorAll('[data-clog-scope]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.clogScope === combatLogScope);
+      });
+      renderCombatLogPanel(true);
+    });
+  }
   if (btnToggleCombatLog) {
     btnToggleCombatLog.addEventListener('click', () => setCombatLogOpen(!combatLogOpen));
   }
@@ -1126,6 +1284,11 @@
     const fallback = getClassFallbackSvg(classId);
     imgEl.src = fallback;
     if (!meta) return;
+    if (meta.isFullPortrait) {
+      imgEl.style.objectPosition = meta.bgPos || '50% 24%';
+      imgEl.src = meta.src;
+      return;
+    }
     const managed = getManagedImage(meta.src, fallback);
     const applyCrop = () => {
       try {
@@ -1176,7 +1339,7 @@
         </div>
         <div class="class-passive">${highlightKeywordsHtml(cls.passiveDesc)}</div>
         <div class="class-items-preview">
-          <strong>${keys.length} 件專屬（20普/15稀/10史/10傳）＋${SHARED_ITEMS.length} 通用</strong><br/>
+          <strong>${keys.length} 件專屬（21普/16稀/12史/11傳）＋${SHARED_ITEMS.length} 通用</strong><br/>
           <div>${sigTags}</div>
           <div style="margin-top:3px;"><span class="coop-card-tag">[團隊連攜]</span> ${coopNames}</div>
         </div>
@@ -1445,6 +1608,15 @@
           if (ev.heal > 0) { parts.push(`+${ev.heal}HP`); if (!ev.dmg) color = '#4ade80'; }
           if (ev.stamGain > 0) { parts.push(`+${ev.stamGain}體`); if (!ev.dmg && !ev.heal) color = '#facc15'; }
           if (parts.length) spawnFloatingText(pos.x, pos.y - 12, parts.join(' '), color, scale);
+          if (it.ownerId === myPlayerId || !myPlayerId) {
+            if (ev.isBurst || ev.isCrit || ev.isComboStrike) {
+              triggerMainFighterAction('crit');
+            } else if (ev.dmg > 0) {
+              triggerMainFighterAction('attack');
+            } else if (ev.heal > 0 || ev.shield > 0) {
+              triggerMainFighterAction('heal');
+            }
+          }
         }
       } else if (ev.type === 'item_placed') {
         if (vfxProfile.enablePlacementJuice) {
@@ -1474,6 +1646,8 @@
       } else if (ev.type === 'break_callout') {
         playSfx(ev.kind === 'ko' ? 'roulette_blessed' : 'boss_break');
         showImpactCallout(ev);
+        if (ev.kind === 'ko') triggerMainFighterAction('victory');
+        else triggerMainFighterAction('crit');
       } else if (ev.type === 'highlight') {
         showHighlightCheerBar(ev);
       } else if (ev.type === 'cheer_burst') {
@@ -1498,12 +1672,21 @@
         joltBossPortrait();
         maybeTriggerBoardSticker('coop_reaction');
         updateBattleGuide(false);
+        triggerMainFighterAction('coop');
       } else if (ev.type === 'thorns_reflect') {
         bossHitFlash = 0.22;
         joltBossPortrait();
         playSfx('thorns');
         spawnFloatingText(canvas.width * 0.5, 52, `🌵 尖刺反傷 -${ev.amount}`, '#fb923c', 1.15);
         spawnScreenDamagePop(window.innerWidth * 0.25, 115, `🌵 尖刺反傷 -${ev.amount}`, 'thorns-pop');
+      } else if (ev.type === 'summon_spawn') {
+        const verb = ev.action === 'upgraded' ? `合體升階 Lv.${ev.tier}！` : `召喚出擊！`;
+        spawnFloatingText(canvas.width * 0.5, 42, `${ev.icon} ${ev.name} ${verb}`, ev.color || '#06b6d4', 1.08);
+      } else if (ev.type === 'summon_act') {
+        if (ev.dmg > 0) {
+          bossHitFlash = Math.max(bossHitFlash, 0.1);
+          spawnFloatingText(canvas.width * (0.28 + Math.random() * 0.44), 30, `${ev.icon} -${ev.dmg}`, ev.color || '#38bdf8', 0.94);
+        }
       } else if (ev.type === 'stamina_exhausted') {
         itemPantingAnim.set(ev.itemId, 0.55);
         const it = gameState.boardItems.find((i) => i.id === ev.itemId);
@@ -1521,6 +1704,7 @@
         spawnFloatingText(canvas.width / 2, 24, `Boss 再生 +${ev.amount} HP`, '#fb7185');
       } else if (ev.type === 'boss_attack') {
         triggerBossHitFeedback(ev);
+        triggerMainFighterAction(ev.hpLost > 0 ? 'hurt' : 'heal');
         const label = ev.label || 'Boss 攻擊';
         const txt = ev.blocked > 0 ? `${label} -${ev.hpLost} HP (格擋 ${ev.blocked})` : `${label} -${ev.hpLost} HP`;
         spawnFloatingText(canvas.width / 2, 36, txt, '#f43f5e', 1.12);
@@ -1535,6 +1719,16 @@
         if (ev.playerId === myPlayerId) {
           maybeTriggerBoardSticker('gold_upgrade', `淬鍊 Lv.${ev.level} ✨`);
         }
+      } else if (ev.type === 'shop_upgraded') {
+        if (ev.playerId === myPlayerId) {
+          playSfx('roulette_blessed');
+          const o = ev.odds || {};
+          showToast(`⬆️ 商店升級至 Lv.${ev.level}/${ev.maxLevel}！普${o.common}% · 稀${o.rare}% · 史${o.epic}% · 傳${o.legendary}%`);
+        }
+      } else if (ev.type === 'hp_upgraded') {
+        playSfx('roulette_blessed');
+        triggerMainFighterAction('heal');
+        showToast(`❤️ ${ev.playerName} 強化體質 Lv.${ev.level}：全隊血量上限 +${ev.gain}（目前 ${ev.newMaxHp}）！`);
       } else if (ev.type === 'shop_auto_refresh') {
         showToast(ev.text || '🔄 個人商店已自動免費刷新！');
       } else if (ev.type === 'chaos_dust_gain') {
@@ -1724,11 +1918,13 @@
   let lastOddsSig = '';
   function renderShopRarityOdds(odds) {
     if (!shopRarityOddsEl || !odds) return;
-    const sig = `${Math.round(odds.bossHpPct)}-${odds.common}-${odds.rare}-${odds.epic}-${odds.legendary}`;
+    const lvl = Number(odds.shopLevel || 0);
+    const maxLvl = Number(odds.maxLevel || 10);
+    const sig = `${lvl}-${odds.common}-${odds.rare}-${odds.epic}-${odds.legendary}`;
     if (sig === lastOddsSig) return;
     lastOddsSig = sig;
     shopRarityOddsEl.innerHTML = `
-      <span class="odds-prefix">Boss ${Math.round(odds.bossHpPct)}%</span>
+      <span class="odds-prefix">商店 Lv.${lvl}/${maxLvl}</span>
       <span class="odds-item rarity-common">普通 ${odds.common}%</span>
       <span class="odds-sep">|</span>
       <span class="odds-item rarity-rare">稀有 ${odds.rare}%</span>
@@ -1811,7 +2007,8 @@
 
     renderStatusBadges(bossDebuffsRowEl, gameState.bossDebuffs, 'Boss 無負面狀態');
     renderStatusBadges(teamBuffsRowEl, gameState.teamBuffs, '全隊無增益狀態');
-    renderShopRarityOdds(gameState.shopOdds || getShopRarityOdds(bossHpPct));
+    const myShopOdds = (meState && meState.shopOdds) || getShopRarityOdds((meState && meState.shopLevel) || 0);
+    renderShopRarityOdds(myShopOdds);
     renderChaosDustHud(gameState.chaosDust, gameState.chaosDustMax, gameState.rouletteCost);
 
     const chargeBox = document.getElementById('boss-charge-box');
@@ -1840,6 +2037,9 @@
 
     const myGold = meState && typeof meState.gold === 'number' ? meState.gold : 0;
     const upg = (meState && meState.goldUpgrade) || getGoldUpgradeBonus((meState && meState.upgradeLevel) || 0);
+    const shopUpg = (meState && meState.shopUpgrade) || getShopUpgradeInfo((meState && meState.shopLevel) || 0);
+    const hpUpg = (meState && meState.hpUpgrade) || getHpUpgradeInfo((meState && meState.hpUpgradeLevel) || 0);
+
     document.getElementById('hud-room-code').textContent = gameState.code;
     document.getElementById('hud-time').textContent = `${gameState.elapsedTime.toFixed(1)}s`;
     document.getElementById('hud-gold').textContent = myGold;
@@ -1850,6 +2050,33 @@
         lastAutoRefreshSec = sec;
         shopAutoRefreshTagEl.textContent = `⏱️ ${sec}s 免費刷新`;
         shopAutoRefreshTagEl.classList.toggle('soon', sec <= 3);
+      }
+    }
+    if (btnShopUpgrade) {
+      if (shopUpg.isMax) {
+        btnShopUpgrade.disabled = true;
+        btnShopUpgrade.textContent = `⬆️ 商店 MAX (Lv.${shopUpg.maxLevel})`;
+        btnShopUpgrade.title = '商店已滿級！機率：普通 10% / 稀有 40% / 史詩 30% / 傳說 20%';
+      } else {
+        btnShopUpgrade.disabled = myGold < shopUpg.nextCost || gameState.status !== 'playing';
+        btnShopUpgrade.textContent = `⬆️ 升商店 Lv.${shopUpg.level}/${shopUpg.maxLevel} (${shopUpg.nextCost}💰)`;
+        const n = shopUpg.nextOdds;
+        btnShopUpgrade.title = n
+          ? `花費 ${shopUpg.nextCost}💰 升至 Lv.${shopUpg.level + 1}：普通 ${n.common}% / 稀有 ${n.rare}% / 史詩 ${n.epic}% / 傳說 ${n.legendary}%`
+          : '升級個人商店品質機率';
+      }
+    }
+    if (btnHpUpgrade) {
+      if (hpUpg.isMax) {
+        btnHpUpgrade.disabled = true;
+        btnHpUpgrade.textContent = `❤️ 強體 MAX (+${hpUpg.bonusHp})`;
+        btnHpUpgrade.title = `個人強體已達上限 Lv.${hpUpg.maxLevel}（全隊血量上限 +${hpUpg.bonusHp}）`;
+      } else {
+        btnHpUpgrade.disabled = myGold < hpUpg.nextCost || gameState.status !== 'playing';
+        btnHpUpgrade.textContent = hpUpg.level > 0
+          ? `❤️ 強體 Lv.${hpUpg.level} (+${hpUpg.gainPerLevel}HP · ${hpUpg.nextCost}💰)`
+          : `❤️ 血量上限 +${hpUpg.gainPerLevel} (${hpUpg.nextCost}💰)`;
+        btnHpUpgrade.title = `消耗 ${hpUpg.nextCost}💰 強化體質：全隊血量上限永久 +${hpUpg.gainPerLevel} 並立即回復 +${hpUpg.gainPerLevel} HP（目前個人已提供 +${hpUpg.bonusHp}）`;
       }
     }
     if (btnGoldUpgrade) {
@@ -1880,10 +2107,67 @@
     const hpRatio = team.maxHp > 0 ? team.hp / team.maxHp : 0;
     const hpPct = `${Math.max(0, Math.min(100, hpRatio * 100))}%`;
     document.getElementById('team-shield').textContent = team.shield;
+    const shieldCapEl = document.getElementById('team-shield-cap');
+    if (shieldCapEl) {
+      shieldCapEl.textContent = ` / ${team.maxShield || Math.round(team.maxHp * 1.5)}`;
+    }
+    const mechRowEl = document.getElementById('team-mechanics-row');
+    if (mechRowEl) {
+      const pills = [];
+      if ((team.shieldOverheatTimer || 0) > 0) {
+        pills.push(`<span class="mech-pill overheat" title="護盾引爆後短暫過熱：產盾效率降至 65%">🔥 過熱 ${Number(team.shieldOverheatTimer).toFixed(1)}s</span>`);
+      }
+      if (team.hasBloodmage) {
+        const uCd = Number(team.undyingCooldown || 0);
+        if (uCd <= 0) {
+          pills.push('<span class="mech-pill undying-ready" title="猩紅契約師防秒殺容錯：致命傷害時鎖血 15% + 28% 緊急血盾">🩸 不屈契約 就緒</span>');
+        } else {
+          pills.push(`<span class="mech-pill undying-cd" title="不屈契約冷卻中">🩸 不屈 ${Math.ceil(uCd)}s</span>`);
+        }
+        const mMult = Number(team.missingHpMult || 1);
+        if (mMult > 1.02) {
+          pills.push(`<span class="mech-pill blood-mult" title="依已損失血量放大猩紅契約師傷害">⚡ 背水 ×${mMult.toFixed(2)}</span>`);
+        }
+      }
+      if (pills.length > 0) {
+        mechRowEl.classList.remove('hidden');
+        mechRowEl.innerHTML = pills.join('');
+      } else {
+        mechRowEl.classList.add('hidden');
+        mechRowEl.innerHTML = '';
+      }
+    }
     teamHpFillEl.style.width = hpPct;
     teamHpFillEl.classList.toggle('low-hp', hpRatio > 0 && hpRatio < 0.3);
     if (teamHpGhostEl) teamHpGhostEl.style.width = hpPct;
     document.getElementById('team-hp-text').textContent = `HP ${team.hp} / ${team.maxHp}`;
+    if (teamHpBarWrapEl && team.maxHpBreakdown) {
+      const b = team.maxHpBreakdown;
+      const clsStr = b.classBonus > 0 ? ` ＋ 狂戰士職業 +${b.classBonus}` : '';
+      teamHpBarWrapEl.title = `血量上限 ${team.maxHp} ＝ 基礎 ${b.base} ＋ 關卡 +${b.stageBonus}${clsStr} ＋ 強體升級 +${b.upgradeBonus} ＋ 棋盤防具/食物 +${b.boardBonus}`;
+    }
+
+    // 召靈師【召喚編隊】精簡頂列（最多 6 隻、顯示星階與攻速條，絕不遮擋主棋盤）
+    const summonStripEl = document.getElementById('summon-fleet-strip');
+    if (summonStripEl) {
+      const fleet = Array.isArray(gameState.summons) ? gameState.summons : [];
+      if (fleet.length === 0) {
+        summonStripEl.classList.add('hidden');
+      } else {
+        summonStripEl.classList.remove('hidden');
+        const unitsHtml = fleet.map((u) => {
+          const pct = Math.round(Math.max(0, Math.min(1, u.cdRatio || 0)) * 100);
+          return `<div class="summon-unit-pill" style="--s-color:${u.color || '#06b6d4'};--o-color:${u.ownerColor || '#06b6d4'}" title="${escapeHtml(u.name)} Lv.${u.tier}（剩餘 ${u.remainSec}s）">
+            <span class="su-icon">${u.icon}</span>
+            <span class="su-name">${escapeHtml(u.name)}</span>
+            <span class="su-tier">Lv.${u.tier}</span>
+            <span class="su-time">${Number(u.remainSec || 0).toFixed(0)}s</span>
+            <span class="su-cd-bar"><span class="su-cd-fill" style="width:${pct}%"></span></span>
+          </div>`;
+        }).join('');
+        summonStripEl.innerHTML = `<span class="summon-fleet-label">🌟 召喚編隊 (${fleet.length}/6)</span><div class="summon-units-row">${unitsHtml}</div>`;
+      }
+    }
 
     const stamRegen = Number(team.staminaRegen !== undefined ? team.staminaRegen : 3.6);
     const sp = gameState.staminaProfile || {
@@ -1933,7 +2217,20 @@
     document.getElementById('m-sps').textContent = metrics.sps.toFixed(1);
     document.getElementById('m-total-dmg').textContent = metrics.totalDamage;
 
-    // 玩家各自獨立 DPS 排行條（僅在數值變動時更新 DOM）
+    // 展開詳細戰報且位於「傷害統計」時，每 300ms 節流刷新個別武器 DPS 條
+    if (combatLogOpen) {
+      const nowMs = performance.now();
+      if (nowMs - combatLogLastRefreshAt >= 300) {
+        combatLogLastRefreshAt = nowMs;
+        if (combatLogTab === 'damage_stats') {
+          renderCombatLogPanel();
+        } else {
+          renderCombatLogSummary(metrics, null);
+        }
+      }
+    }
+
+    // 玩家各自獨立 DPS 排行條（左側色條對應主棋盤裝備外框顏色）
     if (dpsPlayersStripEl) {
       const list = Array.isArray(metrics.byPlayer) ? metrics.byPlayer : [];
       const dpsHtml = list.length === 0
@@ -1941,11 +2238,13 @@
         : list
             .map((p, idx) => {
               const c = CLASSES[p.classId] || { icon: '⚔️', color: '#cbd5e1' };
+              const pColor = p.color || c.color || '#38bdf8';
               const isMe = p.id === myPlayerId;
               const rankCrown = idx === 0 && p.totalDamage > 0 ? '👑' : '';
-              return `<span class="dps-player-chip ${isMe ? 'is-me' : ''}" title="總傷害 ${p.totalDamage.toLocaleString()} (${p.sharePct}%)">
+              return `<span class="dps-player-chip ${isMe ? 'is-me' : ''}" style="--p-color:${pColor}" title="玩家框色 · 總傷害 ${p.totalDamage.toLocaleString()} (${p.sharePct}%)">
+                <span class="player-color-dot" style="background:${pColor};color:${pColor}"></span>
                 <span>${rankCrown}${c.icon}</span>
-                <span class="dps-p-name" style="color:${c.color}">${escapeHtml(p.name)}</span>
+                <span class="dps-p-name" style="color:${pColor}">${escapeHtml(p.name)}</span>
                 <strong class="dps-p-val">${Number(p.dps || 0).toFixed(1)}/s</strong>
                 <span class="dps-p-share">${p.sharePct}%</span>
               </span>`;
@@ -1966,9 +2265,10 @@
     const playersHtml = gameState.players
       .map((p) => {
         const c = CLASSES[p.classId];
+        const pColor = p.color || '#38bdf8';
         const gText = typeof p.gold === 'number' ? ` · ${p.gold}💰` : '';
         const upgText = p.upgradeLevel > 0 ? ` · ⚒️${p.upgradeLevel}` : '';
-        return `<span class="player-chip ${p.id === myPlayerId ? 'me' : ''}">${c.icon} ${escapeHtml(p.name)}${gText}${upgText}</span>`;
+        return `<span class="player-chip ${p.id === myPlayerId ? 'me' : ''}" style="border-color:${pColor}" title="裝備外框代表色"><span class="player-color-dot" style="background:${pColor};color:${pColor}"></span> ${c.icon} ${escapeHtml(p.name)}${gText}${upgText}</span>`;
       })
       .join('');
     if (playersHtml !== lastPlayersHtml) {
@@ -2482,7 +2782,7 @@
     finishDragDrop(cur, e.clientX, e.clientY, { isTouch: false });
   });
 
-  // === 315 件神兵道具圖鑑（隨時可查） ===
+  // === 360 件神兵道具圖鑑（隨時可查） ===
   const compendiumModalEl = document.getElementById('compendium-modal');
   const compendiumBackdropEl = document.getElementById('compendium-backdrop');
   const compendiumPoolStatsEl = document.getElementById('compendium-pool-stats');
@@ -2714,8 +3014,9 @@
     if (!compendiumTrioRowEl) return;
     const curQ = String(compendiumState.query || '').trim();
     for (const btn of compendiumTrioRowEl.querySelectorAll('.trio-filter-chip')) {
-      const g = ANIME_TRIO_GUIDES[btn.dataset.trioFilter];
-      btn.classList.toggle('active', Boolean(g && curQ === g.searchKeyword));
+      const fid = btn.dataset.trioFilter;
+      const entry = MAIN_FIGHTERS[fid] || ANIME_TRIO_GUIDES[fid];
+      btn.classList.toggle('active', Boolean(entry && curQ === entry.searchKeyword));
     }
   }
 
@@ -2846,14 +3147,15 @@
       openCompendiumWithQuery(chip.dataset.itemJump);
     });
   }
-  // 圖鑑內角色主題快捷按鈕
+  // 圖鑑內角色主題快捷按鈕（初音 / 夢子 / 蕾米 / 芙蘭 / 靈夢）
   if (compendiumTrioRowEl) {
     compendiumTrioRowEl.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-trio-filter]');
       if (!btn) return;
-      const g = ANIME_TRIO_GUIDES[btn.dataset.trioFilter];
-      if (!g) return;
-      const nextQ = String(compendiumState.query || '').trim() === g.searchKeyword ? '' : g.searchKeyword;
+      const fid = btn.dataset.trioFilter;
+      const entry = MAIN_FIGHTERS[fid] || ANIME_TRIO_GUIDES[fid];
+      if (!entry) return;
+      const nextQ = String(compendiumState.query || '').trim() === entry.searchKeyword ? '' : entry.searchKeyword;
       openCompendiumWithQuery(nextQ);
     });
   }
@@ -2889,6 +3191,185 @@
   }, 14000);
 
   selectGuide('miku');
+
+  // === 棋盤左側：可選主戰角色動態舞台（初音 / 夢子 / 蕾米 / 芙蘭 / 靈夢） ===
+  const mainFighterDockEl = document.getElementById('main-fighter-dock');
+  const mainFighterStageEl = document.getElementById('main-fighter-stage');
+  const mainFighterImgEl = document.getElementById('main-fighter-img');
+  const mainFighterParticlesEl = document.getElementById('main-fighter-particles');
+  const mainFighterSpeechEl = document.getElementById('main-fighter-speech');
+  const mainFighterNameEl = document.getElementById('main-fighter-name');
+  const mainFighterRoleEl = document.getElementById('main-fighter-role');
+  const mainFighterStateLabelEl = document.getElementById('main-fighter-state-label');
+  const btnToggleMainFighter = document.getElementById('btn-toggle-main-fighter');
+  const btnFighterDemoAction = document.getElementById('btn-fighter-demo-action');
+  const btnFighterViewItems = document.getElementById('btn-fighter-view-items');
+
+  const FIGHTER_ACTION_LABELS = {
+    idle: '待機蓄勢',
+    attack: '出招連擊',
+    crit: '暴擊爆發',
+    coop: '團隊連攜',
+    heal: '治癒守護',
+    hurt: '受擊格擋',
+    victory: '勝利慶祝',
+    poke: '互動應援'
+  };
+  const DEMO_ACTION_CYCLE = ['crit', 'coop', 'attack', 'heal', 'victory'];
+  let demoActionIdx = 0;
+
+  let selectedMainFighterId = 'miku';
+  try {
+    selectedMainFighterId = normalizeMainFighterId(localStorage.getItem('coop_main_fighter') || 'miku');
+  } catch {}
+  let mainFighterActionUntil = 0;
+  let mainFighterCurrentPriority = 0;
+  let mainFighterLastLowActionAt = 0;
+  let mainFighterResetTimer = null;
+  let mainFighterSpeechTimer = null;
+
+  function syncMainFighterParticles() {
+    if (!mainFighterParticlesEl) return;
+    if (vfxLevel === 0) {
+      mainFighterParticlesEl.innerHTML = '';
+      return;
+    }
+    const fighter = MAIN_FIGHTERS[selectedMainFighterId] || MAIN_FIGHTERS.miku;
+    const symbols = fighter.particles || ['✦', '♪', '✦'];
+    const slots = [
+      { left: '12%', bottom: '18%', dur: '2.9s', delay: '0s' },
+      { left: '80%', bottom: '22%', dur: '3.3s', delay: '0.5s' },
+      { left: '26%', bottom: '44%', dur: '2.7s', delay: '1.1s' },
+      { left: '72%', bottom: '52%', dur: '3.1s', delay: '1.6s' },
+      { left: '48%', bottom: '14%', dur: '3.5s', delay: '0.8s' },
+      { left: '86%', bottom: '68%', dur: '2.6s', delay: '2.0s' }
+    ];
+    mainFighterParticlesEl.innerHTML = slots
+      .map((s, i) => `<span class="mf-particle" style="left:${s.left};bottom:${s.bottom};--mf-dur:${s.dur};--mf-delay:${s.delay};">${escapeHtml(symbols[i % symbols.length])}</span>`)
+      .join('');
+  }
+
+  function renderMainFighterDock() {
+    if (!mainFighterDockEl) return;
+    const fighter = MAIN_FIGHTERS[selectedMainFighterId] || MAIN_FIGHTERS.miku;
+    mainFighterDockEl.dataset.fighter = fighter.id;
+    mainFighterDockEl.classList.toggle('vfx-calm', vfxLevel === 0);
+    if (mainFighterNameEl) mainFighterNameEl.textContent = fighter.name;
+    if (mainFighterRoleEl) mainFighterRoleEl.textContent = fighter.title;
+    if (mainFighterStateLabelEl) mainFighterStateLabelEl.textContent = FIGHTER_ACTION_LABELS.idle;
+    if (mainFighterImgEl) {
+      const fighterSrc = (GENERATED_ASSETS.fighters && GENERATED_ASSETS.fighters[fighter.id]) || '';
+      mainFighterImgEl.dataset.fallbackApplied = '';
+      mainFighterImgEl.alt = `主戰角色：${fighter.shortName}`;
+      if (fighterSrc) mainFighterImgEl.src = fighterSrc;
+      attachSafeImgFallback(mainFighterImgEl, getFighterFallbackSvg(fighter.id));
+    }
+    for (const btn of mainFighterDockEl.querySelectorAll('[data-fighter-select]')) {
+      btn.classList.toggle('active', btn.dataset.fighterSelect === fighter.id);
+    }
+    syncMainFighterParticles();
+  }
+
+  function triggerMainFighterAction(eventKind, options = {}) {
+    if (!mainFighterDockEl || mainFighterDockEl.classList.contains('collapsed')) return;
+    const now = performance.now();
+    const res = resolveMainFighterAction(selectedMainFighterId, eventKind);
+    const force = Boolean(options.force);
+
+    // 避免普通攻擊/治癒過度頻閃，維持清楚的動作節奏
+    if (!force && res.priority <= 1 && now - mainFighterLastLowActionAt < 650) {
+      return;
+    }
+    if (!force && now < mainFighterActionUntil && res.priority < mainFighterCurrentPriority) {
+      return;
+    }
+
+    if (res.priority <= 1) mainFighterLastLowActionAt = now;
+    mainFighterCurrentPriority = res.priority;
+    mainFighterActionUntil = now + res.durationMs;
+
+    clearTimeout(mainFighterResetTimer);
+    clearTimeout(mainFighterSpeechTimer);
+
+    // 重新觸發 GPU 動畫狀態
+    mainFighterDockEl.dataset.action = 'idle';
+    if (vfxLevel > 0) {
+      void mainFighterDockEl.offsetWidth;
+      mainFighterDockEl.dataset.action = res.action;
+    }
+    if (mainFighterStateLabelEl) {
+      mainFighterStateLabelEl.textContent = FIGHTER_ACTION_LABELS[res.action] || FIGHTER_ACTION_LABELS.attack;
+    }
+
+    // 顯示角色短台詞氣泡（低優先度普通攻擊 35% 機率說話避免刷屏，重要招式與點擊必說）
+    const showSpeech = force || res.priority >= 2 || Math.random() < 0.38;
+    if (mainFighterSpeechEl && showSpeech) {
+      mainFighterSpeechEl.textContent = options.customLine || res.line;
+      mainFighterSpeechEl.classList.remove('hidden');
+      mainFighterSpeechTimer = setTimeout(() => {
+        if (mainFighterSpeechEl) mainFighterSpeechEl.classList.add('hidden');
+      }, Math.max(1350, res.durationMs + 550));
+    }
+
+    mainFighterResetTimer = setTimeout(() => {
+      if (mainFighterDockEl) mainFighterDockEl.dataset.action = 'idle';
+      if (mainFighterStateLabelEl) mainFighterStateLabelEl.textContent = FIGHTER_ACTION_LABELS.idle;
+      mainFighterCurrentPriority = 0;
+    }, res.durationMs);
+  }
+
+  function selectMainFighter(fighterId, triggerGreeting = true) {
+    selectedMainFighterId = normalizeMainFighterId(fighterId);
+    try { localStorage.setItem('coop_main_fighter', selectedMainFighterId); } catch {}
+    renderMainFighterDock();
+    if (triggerGreeting) {
+      playSfx('ui_buy');
+      triggerMainFighterAction('poke', { force: true });
+    }
+  }
+
+  if (mainFighterDockEl) {
+    for (const btn of mainFighterDockEl.querySelectorAll('[data-fighter-select]')) {
+      btn.addEventListener('click', () => selectMainFighter(btn.dataset.fighterSelect, true));
+    }
+  }
+  if (btnToggleMainFighter && mainFighterDockEl) {
+    btnToggleMainFighter.addEventListener('click', () => {
+      const isCollapsed = mainFighterDockEl.classList.toggle('collapsed');
+      btnToggleMainFighter.textContent = isCollapsed ? '＋' : '−';
+      btnToggleMainFighter.title = isCollapsed ? '展開主戰舞台' : '收合主戰舞台';
+    });
+  }
+  if (mainFighterStageEl) {
+    const handleStagePoke = () => {
+      playSfx('chat_ping');
+      triggerMainFighterAction('poke', { force: true });
+    };
+    mainFighterStageEl.addEventListener('click', handleStagePoke);
+    mainFighterStageEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleStagePoke();
+      }
+    });
+  }
+  if (btnFighterDemoAction) {
+    btnFighterDemoAction.addEventListener('click', () => {
+      const nextAct = DEMO_ACTION_CYCLE[demoActionIdx % DEMO_ACTION_CYCLE.length];
+      demoActionIdx += 1;
+      playSfx(nextAct === 'coop' ? 'coop' : nextAct === 'heal' ? 'heal_tick' : 'crit');
+      triggerMainFighterAction(nextAct, { force: true });
+    });
+  }
+  if (btnFighterViewItems) {
+    btnFighterViewItems.addEventListener('click', () => {
+      const fighter = MAIN_FIGHTERS[selectedMainFighterId] || MAIN_FIGHTERS.miku;
+      openCompendiumWithQuery(fighter.searchKeyword);
+    });
+  }
+
+  mainFighterReady = true;
+  renderMainFighterDock();
 
   // === 房間即時聊天室與初音／夢子／蕾米表情貼圖系統 ===
   const chatDockEl = document.getElementById('chat-dock');
@@ -3274,6 +3755,18 @@
       btnMute.textContent = audioLimiter.muted ? '🔇 靜音' : '🔊 音效';
     });
   }
+  if (btnShopUpgrade) {
+    btnShopUpgrade.addEventListener('click', () => {
+      ensureAudioCtx();
+      sendMsg({ type: 'upgrade_shop' });
+    });
+  }
+  if (btnHpUpgrade) {
+    btnHpUpgrade.addEventListener('click', () => {
+      ensureAudioCtx();
+      sendMsg({ type: 'hp_upgrade' });
+    });
+  }
   if (btnGoldUpgrade) {
     btnGoldUpgrade.addEventListener('click', () => {
       ensureAudioCtx();
@@ -3292,11 +3785,6 @@
     });
   }
   if (btnCloseRoulette) btnCloseRoulette.addEventListener('click', closeChaosRoulette);
-  if (chaosRouletteOverlayEl) {
-    chaosRouletteOverlayEl.addEventListener('click', (e) => {
-      if (e.target === chaosRouletteOverlayEl) closeChaosRoulette();
-    });
-  }
 
   // === Canvas 60fps 渲染 ===
   let lastFrame = performance.now();
@@ -3700,12 +4188,19 @@
 
     const effCd = item.effectiveCooldown || def.cooldown;
     const ratio = def.cooldown > 0 ? Math.min(1, item.cdElapsed / effCd) : 1;
-
+    const ownerPlayerObj = gameState && Array.isArray(gameState.players)
+      ? gameState.players.find((p) => p.id === item.ownerId)
+      : null;
+    const ownerColor = item.ownerColor || (ownerPlayerObj && ownerPlayerObj.color) || (PLAYER_COLORS && PLAYER_COLORS[0]) || '#38bdf8';
+    const cellSet = new Set();
     let minPx = Infinity;
     let minPy = Infinity;
     for (const c of cells) {
-      const px = (item.x + c.x) * CELL_SIZE;
-      const py = (item.y + c.y) * CELL_SIZE;
+      const gx = item.x + c.x;
+      const gy = item.y + c.y;
+      cellSet.add(`${gx},${gy}`);
+      const px = gx * CELL_SIZE;
+      const py = gy * CELL_SIZE;
       if (px < minPx) minPx = px;
       if (py < minPy) minPy = py;
       const innerX = px + 2, innerY = py + 2, size = CELL_SIZE - 4;
@@ -3716,40 +4211,58 @@
 
         const fillH = size * ratio;
         ctx.fillStyle = item.outOfStamina ? '#7f1d1d' : def.color;
-        ctx.globalAlpha = alpha * (item.outOfStamina ? 0.62 : 0.55);
+        ctx.globalAlpha = alpha * (item.outOfStamina ? 0.62 : 0.52);
         ctx.fillRect(innerX, innerY + (size - fillH), size, fillH);
         ctx.globalAlpha = alpha;
       } else {
         ctx.fillStyle = def.color;
-        ctx.globalAlpha = alpha * 0.45;
+        ctx.globalAlpha = alpha * 0.42;
         ctx.fillRect(innerX, innerY, size, size);
         ctx.globalAlpha = alpha;
       }
 
       if (anim > 0) {
-        ctx.fillStyle = `rgba(255, 255, 255, ${(anim / 0.35) * 0.55})`;
+        ctx.fillStyle = `rgba(255, 255, 255, ${(anim / 0.35) * 0.5})`;
         ctx.fillRect(innerX, innerY, size, size);
       }
 
-      ctx.strokeStyle = anim > 0
-        ? '#fef08a'
-        : item.outOfStamina
-          ? '#ef4444'
-          : item.chaosLocked
-            ? '#facc15'
-            : item.mutation
-              ? '#e879f9'
-              : def.rarity === 'legendary' || def.rarity === 'epic'
-                ? rDef.color
-                : 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = anim > 0 || item.outOfStamina || item.mutation || item.chaosLocked ? 2.5 : def.rarity === 'legendary' ? 2.2 : 1.5;
+      // 內部格線保持極淡，讓整體輪廓的「玩家代表色外框」一眼可辨
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 1;
       ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
+
       if (item.mutation) {
-        ctx.strokeStyle = 'rgba(217, 70, 239, 0.38)';
-        ctx.lineWidth = 4.5;
-        ctx.strokeRect(innerX + 0.5, innerY + 0.5, size - 1, size - 1);
+        ctx.strokeStyle = 'rgba(217, 70, 239, 0.48)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(innerX + 1.5, innerY + 1.5, size - 3, size - 3);
+      }
+      if (item.outOfStamina) {
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(innerX + 2, innerY + 2, size - 4, size - 4);
       }
     }
+
+    // 主裝備輪廓外框：使用「擁有者玩家代表色」（取代原本品質框色）
+    ctx.save();
+    ctx.strokeStyle = ownerColor;
+    ctx.lineWidth = anim > 0 ? 4.2 : 3.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const c of cells) {
+      const gx = item.x + c.x;
+      const gy = item.y + c.y;
+      const x0 = gx * CELL_SIZE + 2;
+      const y0 = gy * CELL_SIZE + 2;
+      const x1 = (gx + 1) * CELL_SIZE - 2;
+      const y1 = (gy + 1) * CELL_SIZE - 2;
+      if (!cellSet.has(`${gx},${gy - 1}`)) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); }
+      if (!cellSet.has(`${gx + 1},${gy}`)) { ctx.moveTo(x1, y0); ctx.lineTo(x1, y1); }
+      if (!cellSet.has(`${gx},${gy + 1}`)) { ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); }
+      if (!cellSet.has(`${gx - 1},${gy}`)) { ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); }
+    }
+    ctx.stroke();
+    ctx.restore();
 
     const spriteScale = cells.length >= 4 ? 1.18 : 0.96;
     drawItemGraphic(ctx, def, center.x, center.y - 3, spriteScale, swingProgress, {
@@ -3770,19 +4283,19 @@
 
     if (item.mutation) {
       const mutLabel = `🌀${item.mutation.name}`;
-      ctx.font = 'bold 9px Microsoft JhengHei, sans-serif';
-      const tw = ctx.measureText(mutLabel).width + 8;
+      ctx.font = 'bold 8.5px Microsoft JhengHei, sans-serif';
+      const tw = ctx.measureText(mutLabel).width + 7;
       const pillX = center.x - tw / 2;
-      const pillY = center.y - 22;
+      const pillY = center.y - 17;
       ctx.fillStyle = item.mutation.tier === 'cursed' ? 'rgba(30, 41, 59, 0.9)' : 'rgba(46, 16, 101, 0.9)';
       ctx.strokeStyle = item.mutation.tier === 'cursed' ? '#94a3b8' : '#e879f9';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(pillX, pillY, tw, 13, 4);
+      ctx.roundRect(pillX, pillY, tw, 12.5, 4);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = item.mutation.tier === 'cursed' ? '#e2e8f0' : '#f5d0fe';
-      ctx.fillText(mutLabel, center.x, pillY + 6.8);
+      ctx.fillText(mutLabel, center.x, pillY + 6.5);
     } else if (def.coopSynergy) {
       ctx.font = 'bold 10px sans-serif';
       ctx.fillStyle = '#f0abfc';
@@ -3800,6 +4313,29 @@
       ctx.fillStyle = '#fde047';
       ctx.fillText(`⏳${item.removeLockRemaining.toFixed(1)}s`, center.x, center.y - 16);
     }
+
+    // 每一格右上角繪製清晰「品質徽章（普／稀／史／傳）」，與玩家外框色分工明確且永不被突變標籤遮擋
+    const rarityShort = RARITY_SHORT_LABEL[def.rarity] || '普';
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 8.5px Microsoft JhengHei, sans-serif';
+    for (const c of cells) {
+      const px = (item.x + c.x) * CELL_SIZE;
+      const py = (item.y + c.y) * CELL_SIZE;
+      const bx = px + CELL_SIZE - 16;
+      const by = py + 3;
+      ctx.fillStyle = rDef.color;
+      ctx.strokeStyle = '#0b1120';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, 13, 13, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0b1120';
+      ctx.fillText(rarityShort, bx + 6.5, by + 6.8);
+    }
+    ctx.restore();
 
     // 混沌星塵保護鎖徽章（左上角小金鎖，清楚標示不會被命運大輪盤轉化）
     if (item.chaosLocked && Number.isFinite(minPx)) {

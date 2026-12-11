@@ -64,14 +64,58 @@
     food:      { id: 'food',      name: '食物',   icon: '🍖', color: '#fb923c' }
   };
 
-  // Boss 剩餘血量百分比 -> 商店四稀有度動態機率節點（線性插值，總和必為 100）
-  const ODDS_ANCHORS = [
-    { hpPct: 100, common: 65, rare: 25, epic: 8, legendary: 2 },
-    { hpPct: 75, common: 50, rare: 30, epic: 15, legendary: 5 },
-    { hpPct: 50, common: 32, rare: 33, epic: 24, legendary: 11 },
-    { hpPct: 25, common: 16, rare: 29, epic: 33, legendary: 22 },
-    { hpPct: 0, common: 8, rare: 22, epic: 38, legendary: 32 }
+  // 固定商店稀有度機率表（商店等級 Lv.0 → Lv.10，最多升級 10 等，每等總和嚴格 = 100）
+  // Lv.0 基礎：普通 50% / 稀有 35% / 史詩 10% / 傳說 5%
+  // Lv.10 滿級：普通 10% / 稀有 40% / 史詩 30% / 傳說 20%
+  const SHOP_UPGRADE_CONFIG = {
+    maxLevel: 10,
+    baseCost: 8,
+    costStep: 4, // Lv.1=8g, Lv.2=12g, Lv.3=16g ... Lv.10=44g
+    baseOdds: { common: 50, rare: 35, epic: 10, legendary: 5 },
+    maxOdds:  { common: 10, rare: 40, epic: 30, legendary: 20 }
+  };
+
+  const SHOP_ODDS_BY_LEVEL = [
+    { level: 0,  common: 50, rare: 35, epic: 10, legendary: 5  },
+    { level: 1,  common: 46, rare: 36, epic: 12, legendary: 6  },
+    { level: 2,  common: 42, rare: 36, epic: 14, legendary: 8  },
+    { level: 3,  common: 38, rare: 37, epic: 16, legendary: 9  },
+    { level: 4,  common: 34, rare: 37, epic: 18, legendary: 11 },
+    { level: 5,  common: 30, rare: 38, epic: 20, legendary: 12 },
+    { level: 6,  common: 26, rare: 38, epic: 22, legendary: 14 },
+    { level: 7,  common: 22, rare: 39, epic: 24, legendary: 15 },
+    { level: 8,  common: 18, rare: 39, epic: 26, legendary: 17 },
+    { level: 9,  common: 14, rare: 40, epic: 28, legendary: 18 },
+    { level: 10, common: 10, rare: 40, epic: 30, legendary: 20 }
   ];
+
+  // 向下相容別名
+  const ODDS_ANCHORS = SHOP_ODDS_BY_LEVEL;
+
+  // 8 位玩家高辨識度專屬框色（主棋盤裝備外框以玩家色區分歸屬，每格徽章顯示品質）
+  const PLAYER_COLORS = [
+    '#38bdf8', // 天藍
+    '#f43f5e', // 緋紅
+    '#4ade80', // 翠綠
+    '#facc15', // 金黃
+    '#c084fc', // 紫羅蘭
+    '#fb923c', // 烈橘
+    '#2dd4bf', // 碧青
+    '#f472b6'  // 櫻粉
+  ];
+
+  // 玩家／團隊血量上限提升機制（強體升級 + 關卡基礎成長 + 棋盤防具/食物體質加成 + 狂戰士肉搏血量光環）
+  const HP_UPGRADE_CONFIG = {
+    baseMaxHp: 320,
+    maxHpPerStage: 35,          // 每推進 1 關自動提高基礎血量上限 +35
+    hpPerUpgrade: 50,           // 每次個人花費金幣「強體」永久提升 +50 血量上限並立即回復 +50 HP
+    maxLevelPerPlayer: 20,      // 每位玩家最多升級 20 次（+1000 Max HP）
+    baseCost: 10,
+    costStep: 5,                // Lv.1=10g, Lv.2=15g, Lv.3=20g...
+    armorBoardBonus: 18,        // 棋盤上每件防具提供 +18 血量上限
+    foodBoardBonus: 12,         // 棋盤上每件食物提供 +12 血量上限
+    berserkerClassBonus: 60     // 每位狂戰士隊友額外提供 +60 團隊血量上限（強化肉搏戰士定位）
+  };
 
   // 跨職業商店抽選權重設定：專屬職業核心詞條大幅提高出現率
   const SHOP_SOURCE_WEIGHTS = {
@@ -95,6 +139,8 @@
   // 關鍵詞條高亮色彩表（供 Tooltip 與提示系統共用）
   const KEYWORD_STYLES = {
     '護盾引爆': { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.18)', border: '#0284c7' },
+    '護盾過熱': { color: '#fb923c', bg: 'rgba(251, 146, 60, 0.20)', border: '#ea580c' },
+    '護盾穿透': { color: '#fda4af', bg: 'rgba(244, 63, 94, 0.18)', border: '#e11d48' },
     '尖刺':     { color: '#fb923c', bg: 'rgba(251, 146, 60, 0.18)', border: '#ea580c' },
     '尖刺反傷': { color: '#fb923c', bg: 'rgba(251, 146, 60, 0.20)', border: '#ea580c' },
     '堅壁':     { color: '#60a5fa', bg: 'rgba(96, 165, 250, 0.18)', border: '#2563eb' },
@@ -108,8 +154,11 @@
     '武器賦能': { color: '#c084fc', bg: 'rgba(192, 132, 252, 0.20)', border: '#9333ea' },
     '賦能':     { color: '#c084fc', bg: 'rgba(192, 132, 252, 0.20)', border: '#9333ea' },
     '魔力共鳴': { color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.20)', border: '#7c3aed' },
+    '魔印銘刻': { color: '#d8b4fe', bg: 'rgba(168, 85, 247, 0.22)', border: '#9333ea' },
+    '淨化反噬': { color: '#f0abfc', bg: 'rgba(192, 38, 211, 0.24)', border: '#a21caf' },
     '熾灼':     { color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.20)', border: '#d97706' },
     '獵印':     { color: '#fde047', bg: 'rgba(250, 204, 21, 0.20)', border: '#ca8a04' },
+    '壓制射擊': { color: '#86efac', bg: 'rgba(34, 197, 94, 0.20)', border: '#16a34a' },
     '專注':     { color: '#facc15', bg: 'rgba(250, 204, 21, 0.18)', border: '#ca8a04' },
     '迅捷':     { color: '#34d399', bg: 'rgba(52, 211, 153, 0.18)', border: '#059669' },
     '回生':     { color: '#4ade80', bg: 'rgba(74, 222, 128, 0.20)', border: '#16a34a' },
@@ -120,7 +169,14 @@
     '體力灌注': { color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.22)', border: '#0d9488' },
     '減耗':     { color: '#5eead4', bg: 'rgba(45, 212, 191, 0.18)', border: '#0f766e' },
     '引爆':     { color: '#fb7185', bg: 'rgba(244, 63, 94, 0.22)',  border: '#be123c' },
-    '鄰近星號': { color: '#fef08a', bg: 'rgba(250, 204, 21, 0.18)', border: '#eab308' }
+    '鄰近星號': { color: '#fef08a', bg: 'rgba(250, 204, 21, 0.18)', border: '#eab308' },
+    '靈能連結': { color: '#67e8f9', bg: 'rgba(6, 182, 212, 0.22)', border: '#0891b2' },
+    '召喚編隊': { color: '#38bdf8', bg: 'rgba(14, 165, 233, 0.22)', border: '#0284c7' },
+    '合體升階': { color: '#a5f3fc', bg: 'rgba(6, 182, 212, 0.24)', border: '#06b6d4' },
+    '猩紅血契': { color: '#fb7185', bg: 'rgba(225, 29, 72, 0.24)', border: '#be123c' },
+    '獻祭':     { color: '#f43f5e', bg: 'rgba(190, 18, 60, 0.26)', border: '#e11d48' },
+    '背水增傷': { color: '#fda4af', bg: 'rgba(225, 29, 72, 0.26)', border: '#f43f5e' },
+    '不屈契約': { color: '#fde047', bg: 'rgba(225, 29, 72, 0.24)', border: '#fbbf24' }
   };
 
   function clamp(v, lo, hi) {
@@ -136,52 +192,144 @@
     return 'common';
   }
 
-  /**
-   * 根據 Boss 當前剩餘血量百分比（0~100）計算商店各稀有度整數百分比機率（保證總和 = 100）
-   */
-  function getShopRarityOdds(bossHpPercent) {
-    const pct = clamp(Number.isFinite(bossHpPercent) ? bossHpPercent : 100, 0, 100);
+  function getShopUpgradeCost(currentLevel = 0) {
+    const lvl = clamp(Math.floor(Number(currentLevel) || 0), 0, SHOP_UPGRADE_CONFIG.maxLevel);
+    return SHOP_UPGRADE_CONFIG.baseCost + lvl * SHOP_UPGRADE_CONFIG.costStep;
+  }
 
-    let hi = ODDS_ANCHORS[0];
-    let lo = ODDS_ANCHORS[ODDS_ANCHORS.length - 1];
-    for (let i = 0; i < ODDS_ANCHORS.length - 1; i++) {
-      const a = ODDS_ANCHORS[i];
-      const b = ODDS_ANCHORS[i + 1];
-      if (pct <= a.hpPct && pct >= b.hpPct) {
-        hi = a;
-        lo = b;
-        break;
+  function getShopUpgradeInfo(currentLevel = 0) {
+    const level = clamp(Math.floor(Number(currentLevel) || 0), 0, SHOP_UPGRADE_CONFIG.maxLevel);
+    const isMax = level >= SHOP_UPGRADE_CONFIG.maxLevel;
+    return {
+      level,
+      maxLevel: SHOP_UPGRADE_CONFIG.maxLevel,
+      isMax,
+      nextCost: isMax ? 0 : getShopUpgradeCost(level),
+      odds: getShopRarityOdds(level),
+      nextOdds: isMax ? null : getShopRarityOdds(level + 1)
+    };
+  }
+
+  /**
+   * 根據個人商店等級（0~10）取得固定稀有度機率（保證總和 = 100）
+   * Lv.0 = 50/35/10/5，Lv.10 = 10/40/30/20
+   */
+  function getShopRarityOdds(shopLevel = 0) {
+    const lvl = clamp(Math.floor(Number.isFinite(Number(shopLevel)) ? Number(shopLevel) : 0), 0, SHOP_UPGRADE_CONFIG.maxLevel);
+    const row = SHOP_ODDS_BY_LEVEL[lvl] || SHOP_ODDS_BY_LEVEL[0];
+    return {
+      shopLevel: lvl,
+      maxLevel: SHOP_UPGRADE_CONFIG.maxLevel,
+      common: row.common,
+      rare: row.rare,
+      epic: row.epic,
+      legendary: row.legendary
+    };
+  }
+
+  function getHpUpgradeCost(currentLevel = 0) {
+    const lvl = clamp(Math.floor(Number(currentLevel) || 0), 0, HP_UPGRADE_CONFIG.maxLevelPerPlayer);
+    return HP_UPGRADE_CONFIG.baseCost + lvl * HP_UPGRADE_CONFIG.costStep;
+  }
+
+  function getHpUpgradeInfo(currentLevel = 0) {
+    const level = clamp(Math.floor(Number(currentLevel) || 0), 0, HP_UPGRADE_CONFIG.maxLevelPerPlayer);
+    const isMax = level >= HP_UPGRADE_CONFIG.maxLevelPerPlayer;
+    return {
+      level,
+      maxLevel: HP_UPGRADE_CONFIG.maxLevelPerPlayer,
+      isMax,
+      bonusHp: level * HP_UPGRADE_CONFIG.hpPerUpgrade,
+      gainPerLevel: HP_UPGRADE_CONFIG.hpPerUpgrade,
+      nextCost: isMax ? 0 : getHpUpgradeCost(level)
+    };
+  }
+
+  /**
+   * 計算團隊即時最大血量上限（基礎 + 關卡成長 + 全體強體升級 + 棋盤防具/食物體質加成 + 狂戰士肉搏血量光環）
+   */
+  function computeTeamMaxHp({ stageNum = 1, totalHpUpgradeLevels = 0, boardItems = [], itemDefs = {}, berserkerCount = 0 } = {}) {
+    const st = Math.max(1, Math.floor(Number(stageNum) || 1));
+    const base = HP_UPGRADE_CONFIG.baseMaxHp;
+    const stageBonus = (st - 1) * HP_UPGRADE_CONFIG.maxHpPerStage;
+    const upgradeBonus = Math.max(0, Math.floor(Number(totalHpUpgradeLevels) || 0)) * HP_UPGRADE_CONFIG.hpPerUpgrade;
+    const classBonus = Math.max(0, Math.floor(Number(berserkerCount) || 0)) * HP_UPGRADE_CONFIG.berserkerClassBonus;
+    let boardBonus = 0;
+    let armorCount = 0;
+    let foodCount = 0;
+    if (Array.isArray(boardItems)) {
+      for (const it of boardItems) {
+        const def = it && itemDefs ? itemDefs[it.key] : null;
+        if (!def) continue;
+        if (def.type === 'armor') {
+          boardBonus += HP_UPGRADE_CONFIG.armorBoardBonus;
+          armorCount += 1;
+        } else if (def.type === 'food') {
+          boardBonus += HP_UPGRADE_CONFIG.foodBoardBonus;
+          foodCount += 1;
+        }
       }
     }
-
-    const span = hi.hpPct - lo.hpPct || 1;
-    const t = clamp((hi.hpPct - pct) / span, 0, 1);
-
-    const floored = {};
-    const remainders = [];
-    let sum = 0;
-
-    for (const r of RARITY_ORDER) {
-      const val = hi[r] + (lo[r] - hi[r]) * t;
-      floored[r] = Math.floor(val);
-      sum += floored[r];
-      remainders.push({ r, frac: val - floored[r] });
-    }
-
-    remainders.sort((a, b) => b.frac - a.frac);
-    let diff = 100 - sum;
-    for (let i = 0; i < remainders.length && diff > 0; i++) {
-      floored[remainders[i].r] += 1;
-      diff -= 1;
-    }
-
     return {
-      bossHpPct: Number(pct.toFixed(1)),
-      common: floored.common,
-      rare: floored.rare,
-      epic: floored.epic,
-      legendary: floored.legendary
+      maxHp: base + stageBonus + upgradeBonus + boardBonus + classBonus,
+      base,
+      stageBonus,
+      upgradeBonus,
+      boardBonus,
+      classBonus,
+      armorCount,
+      foodCount
     };
+  }
+
+  function getPlayerColorByIndex(index = 0) {
+    const idx = Math.abs(Math.floor(Number(index) || 0)) % PLAYER_COLORS.length;
+    return PLAYER_COLORS[idx];
+  }
+
+  /**
+   * 彙整各傷害來源（每把獨立裝備 + 流血/腐化/熾灼/血蝕/尖刺）的即時 DPS、平均 DPS 與佔比
+   */
+  function summarizeDamageSources(sources = [], elapsedTime = 0, windowSec = 5.0) {
+    const safeElapsed = Math.max(1.0, Number(elapsedTime) || 0);
+    const safeWin = Math.max(1.0, Math.min(Number(windowSec) || 5.0, safeElapsed));
+    const list = Array.isArray(sources) ? sources : [];
+    let grandTotal = 0;
+    for (const s of list) grandTotal += Math.max(0, Number(s && s.totalDamage) || 0);
+    const denom = Math.max(1, grandTotal);
+
+    const rows = list
+      .filter((s) => s && (Number(s.totalDamage) || 0) > 0)
+      .map((s) => {
+        const total = Math.round(Number(s.totalDamage) || 0);
+        const recent = Math.max(0, Number(s.recentDamage) || 0);
+        const activeSec = Math.max(1.0, safeElapsed - Math.max(0, Number(s.firstSeenAt) || 0));
+        const hits = Math.max(0, Math.floor(Number(s.hits) || 0));
+        const crits = Math.max(0, Math.floor(Number(s.crits) || 0));
+        return {
+          sourceKey: s.sourceKey,
+          sourceType: s.sourceType || 'item',
+          itemId: s.itemId || null,
+          itemKey: s.itemKey || null,
+          name: s.name || '未知來源',
+          slotLabel: s.slotLabel || '',
+          rarity: s.rarity || 'common',
+          playerId: s.playerId || null,
+          playerName: s.playerName || '團隊',
+          playerColor: s.playerColor || '#94a3b8',
+          totalDamage: total,
+          liveDps: Number((recent / safeWin).toFixed(1)),
+          avgDps: Number((total / activeSec).toFixed(1)),
+          sharePct: Math.min(100, Number(((total / denom) * 100).toFixed(1))),
+          hits,
+          crits,
+          critRate: hits > 0 ? Math.round((crits / hits) * 100) : 0,
+          maxHit: Math.round(Number(s.maxHit) || 0)
+        };
+      });
+
+    rows.sort((a, b) => (b.totalDamage - a.totalDamage) || (b.liveDps - a.liveDps));
+    return rows;
   }
 
   function pickRarityByOdds(odds, rng = Math.random) {
@@ -212,7 +360,7 @@
   }
 
   /**
-   * 依 Boss 剩餘血量百分比 + 職業專屬權重抽選商店欄位：
+   * 依個人商店等級（0~10 固定機率）+ 職業專屬權重抽選商店欄位：
    * - 本職業專屬池佔 72%（核心詞條道具權重 ×1.65）
    * - 全職業共用池佔 22%
    * - 跨職業池佔 6%（他職核心詞條權重降至 ×0.12，保持職業不可替代性）
@@ -223,10 +371,10 @@
     sharedBuckets,
     itemDefs,
     slotsCount = 4,
-    bossHpPercent = 100,
+    shopLevel = 0,
     rng = Math.random
   }) {
-    const odds = getShopRarityOdds(bossHpPercent);
+    const odds = getShopRarityOdds(shopLevel);
     const shop = [];
     const picked = new Set();
     const allClassIds = Object.keys(classBucketsByClass || {});
@@ -290,8 +438,8 @@
   /**
    * 向下相容舊版簡易商店抽選 API
    */
-  function rollShopWithOdds(classBuckets, fullPool, slotsCount, bossHpPercent, rng = Math.random) {
-    const odds = getShopRarityOdds(bossHpPercent);
+  function rollShopWithOdds(classBuckets, fullPool, slotsCount, shopLevel = 0, rng = Math.random) {
+    const odds = getShopRarityOdds(shopLevel);
     const shop = [];
     const picked = new Set();
 
@@ -410,13 +558,15 @@
     empower: null,   // 無上限
     resonance: null, // 無上限
     revive: null,    // 無上限（解放【回生】與【血蝕反應】輸出上限）
+    spirit: null,    // 無上限（召靈師核心：每層使全體召喚獸效能 +6%）
+    bloodpact: null, // 無上限（猩紅契約師核心：每層強化獻祭與血爆傷害 +4）
     // Boss 負面 (Debuff)
     weaken: 40,      // -1.5%/層 Boss 攻擊力（最多降攻 55%），鎖 40 層避免 Boss 變 0 傷
     bleed: null,     // 無上限
     corrupt: null,   // 無上限（解放毒傷與【血蝕反應】成長）
     scorch: null,    // 無上限
     mark: null,      // 無上限
-    vulnerable: null // 無上限（Boss 具週期性覇體淨化反制）
+    vulnerable: null // 無上限（Boss 具週期性覇體淨化反制，秘術師可銘刻抗淨化並觸發淨化反噬）
   };
 
   function getStatusStackCap(statusId) {
@@ -435,41 +585,43 @@
   }
 
   /**
-   * 計算【腐化】層數對【血蝕反應】的增幅倍率（解除原本 19 層 2.5 倍的硬上限）：
-   * - 前 25 層：每層 +8%（最多 +200%）
-   * - 25 層以上：每層持續 +4% 無上限，讓高疊層煉金／回生流在後期與無盡關卡能打出高爆發
+   * 計算【腐化】層數對【血蝕反應】的增幅倍率（6-7 件成形平衡版：穩健副C曲線、不無限平方膨脹）：
+   * - 前 20 層：每層 +6%（最高 +120%）
+   * - 21~50 層：每層 +2.5%
+   * - 51 層以上：每層 +1.2% 持續成長無上限
    */
   function computeBloodErosionCorruptScale(corruptStacks) {
     const corr = Math.max(0, Number(corruptStacks) || 0);
     if (corr <= 0) return 1;
-    const basePart = Math.min(25, corr) * 0.08;
-    const extraPart = Math.max(0, corr - 25) * 0.04;
-    return Number((1 + basePart + extraPart).toFixed(4));
+    const t1 = Math.min(20, corr) * 0.06;
+    const t2 = Math.min(30, Math.max(0, corr - 20)) * 0.025;
+    const t3 = Math.max(0, corr - 50) * 0.012;
+    return Number((1 + t1 + t2 + t3).toFixed(4));
   }
 
   /**
    * 團隊連攜計算：回生 × 腐化 -> 【血蝕反應】
-   * 將全隊回生/治療量的 convertRatio（預設 50%，可被團隊連攜道具增幅）轉化為無視護甲的血蝕傷害
+   * 草藥師定位：最穩健的團隊續航核心，中後期可將治療穩定轉化為副C輸出（受控倍率避免壓過純輸出與自殘流）
    */
-  function computeBloodErosionDamage(healAmount, corruptStacks, convertRatio = 0.5, allyClassBonus = 0) {
+  function computeBloodErosionDamage(healAmount, corruptStacks, convertRatio = 0.45, allyClassBonus = 0) {
     const heal = Math.max(0, Number(healAmount) || 0);
     const corr = Math.max(0, Number(corruptStacks) || 0);
     if (heal <= 0 || corr <= 0) return 0;
-    const ratio = clamp(Number(convertRatio) || 0.5, 0.25, 1.25);
+    const ratio = clamp(Number(convertRatio) || 0.45, 0.25, 0.85);
     const corrScale = computeBloodErosionCorruptScale(corr);
-    const allyScale = 1 + Math.max(0, allyClassBonus);
+    const allyScale = 1 + Math.max(0, allyClassBonus) * 0.85;
     return Math.max(1, Math.round(heal * ratio * corrScale * allyScale));
   }
 
   /**
-   * 團隊連攜計算：聖騎士【護盾引爆】
+   * 團隊連攜計算：聖騎士【護盾引爆】（穩健副C，略增風險、不當全遊戲最高天花板）
    */
-  function computeShieldDetonationDamage(shieldConsumed, thornsStacks = 0, shieldMult = 1.4, thornsMult = 6, allyBonus = 0) {
+  function computeShieldDetonationDamage(shieldConsumed, thornsStacks = 0, shieldMult = 1.35, thornsMult = 6, allyBonus = 0) {
     const shd = Math.max(0, Number(shieldConsumed) || 0);
     const th = Math.max(0, Number(thornsStacks) || 0);
     if (shd <= 0 && th <= 0) return 0;
     const raw = shd * shieldMult + th * thornsMult;
-    return Math.max(1, Math.round(raw * (1 + Math.max(0, allyBonus))));
+    return Math.max(1, Math.round(raw * (1 + Math.max(0, allyBonus) * 0.85)));
   }
 
   /**
@@ -817,14 +969,70 @@
     };
   }
 
-  // ==================== 戰鬥攻防平衡（適度削弱無限堆盾，強化 Boss 壓迫感以鼓勵輸出配裝） ====================
+  // ==================== 戰鬥攻防平衡（85% 護盾抵擋＋15% 穿盾扣血＋護盾上限＋爆盾過熱＋時間狂暴） ====================
   const COMBAT_BALANCE_CONFIG = {
-    shieldGainMultiplier: 0.82,      // 裝備產盾微調為 82%，避免純堆盾完全無壓
-    shieldDecayIntervalSec: 2.0,     // 每 2 秒自然衰減部分過高護盾（開局 2 秒保護期不衰減）
-    shieldDecayRatio: 0.08,          // 每次衰減目前護盾 8%
-    shieldDecayMinFlat: 3,           // 至少衰減 3 點
-    bossPhaseShieldShredStep: 0.15   // Boss 第 2 階段起每升 1 階對護盾造成額外 +15% 破盾傷害
+    shieldGainMultiplier: 0.82,       // 裝備產盾係數
+    shieldAbsorbRatio: 0.85,          // 護盾最多抵擋 85% 傷害，剩餘 15% 必扣本體 HP（凸顯回血與血量上限價值）
+    maxShieldHpMultiplier: 1.5,       // 團隊護盾上限 = 最大血量的 1.5 倍（避免無限滾盾）
+    detonateOverheatSec: 1.8,         // 觸發【護盾引爆】後進入 1.8 秒護盾過熱
+    detonateOverheatShieldMult: 0.65, // 護盾過熱期間產盾效率降至 65%，增加爆盾風險與節奏感
+    shieldDecayIntervalSec: 2.0,      // 每 2 秒自然衰減部分護盾（開局 2 秒保護期不衰減）
+    shieldDecayRatio: 0.08,           // 每次衰減目前護盾 8%
+    shieldDecayMinFlat: 3,            // 至少衰減 3 點
+    bossPhaseShieldShredStep: 0.16,   // Boss 第 2 階段起每升 1 階對護盾額外 +16% 破盾傷害
+    bossEnrageExpStep: 0.16           // 第 3 階段起每升 1 階額外乘算 ×1.16 狂暴增傷，迫使玩家兼顧輸出與生存
   };
+
+  function computeMaxTeamShield(maxHp = 320) {
+    return Math.max(100, Math.round(Math.max(1, Number(maxHp) || 320) * COMBAT_BALANCE_CONFIG.maxShieldHpMultiplier));
+  }
+
+  /**
+   * 計算 Boss 受擊後的護盾抵擋與 15% 穿盾實扣血（讓護盾、回血、血量上限各自具備不可替代性）
+   */
+  function resolveIncomingDamageWithShieldLeak(afterWeakenDamage, currentShield, shredMult = 1.0, absorbRatio = COMBAT_BALANCE_CONFIG.shieldAbsorbRatio) {
+    const raw = Math.max(1, Math.round(Number(afterWeakenDamage) || 1));
+    const sh = Math.max(0, Math.floor(Number(currentShield) || 0));
+    const shred = Math.max(1, Number(shredMult) || 1);
+    const ratio = clamp(Number(absorbRatio) || 0.85, 0.5, 1.0);
+
+    if (sh <= 0) {
+      return { blocked: 0, hpLost: raw, shieldRemaining: 0, leakedHp: 0 };
+    }
+
+    const shieldable = Math.floor(raw * ratio);
+    const mandatoryLeak = Math.max(1, raw - shieldable);
+    const shieldCostForMaxBlock = Math.round(shieldable * shred);
+
+    if (sh >= shieldCostForMaxBlock) {
+      return {
+        blocked: shieldCostForMaxBlock,
+        hpLost: mandatoryLeak,
+        shieldRemaining: sh - shieldCostForMaxBlock,
+        leakedHp: mandatoryLeak
+      };
+    }
+
+    const absorbedRaw = Math.floor(sh / shred);
+    const overflowRaw = Math.max(0, shieldable - absorbedRaw);
+    return {
+      blocked: sh,
+      hpLost: Math.max(1, mandatoryLeak + overflowRaw),
+      shieldRemaining: 0,
+      leakedHp: mandatoryLeak
+    };
+  }
+
+  /**
+   * 計算 Boss 隨時間進入狂暴階段的攻擊力與攻速（第 3 階段起進入時間加速狂暴，杜絕純龜拖台錢）
+   */
+  function computeBossPhaseAttack(baseAtk, phaseAtkStep, phase = 1) {
+    const ph = Math.max(1, Math.floor(Number(phase) || 1));
+    const linear = (Number(baseAtk) || 30) + (ph - 1) * (Number(phaseAtkStep) || 18);
+    if (ph <= 2) return Math.round(linear);
+    const enrageMult = Math.pow(1 + COMBAT_BALANCE_CONFIG.bossEnrageExpStep, ph - 2);
+    return Math.round(linear * enrageMult);
+  }
 
   function computeShieldDecay(currentShield, elapsedTimeSec = 0) {
     const sh = Math.max(0, Number(currentShield) || 0);
@@ -835,7 +1043,142 @@
 
   function computeBossShieldShredMultiplier(bossPhase = 1) {
     const ph = Math.max(1, Math.floor(Number(bossPhase) || 1));
-    return Number((1 + Math.max(0, ph - 1) * COMBAT_BALANCE_CONFIG.bossPhaseShieldShredStep).toFixed(2));
+    const extra = ph >= 3 ? (ph - 2) * 0.08 : 0;
+    return Number((1 + Math.max(0, ph - 1) * COMBAT_BALANCE_CONFIG.bossPhaseShieldShredStep + extra).toFixed(2));
+  }
+
+  // ==================== 秘術師【魔印銘刻＋淨化反噬】（解決後期 Boss 高頻淨化讓純負面流無用的痛點） ====================
+  function computeArcanistCleanseDefense({ baseCleanseRatio = 0.70, arcanistCount = 0, resonanceStacks = 0, totalCleansedStacks = 0, allyBonus = 0 } = {}) {
+    const cnt = Math.max(0, Math.floor(Number(arcanistCount) || 0));
+    const resistFactor = cnt > 0 ? Math.min(0.60, 0.42 + (cnt - 1) * 0.10) : 0;
+    const effectiveCleanseRatio = Number(clamp((Number(baseCleanseRatio) || 0.7) * (1 - resistFactor), 0.15, 0.90).toFixed(3));
+    const cleansed = Math.max(0, Math.floor(Number(totalCleansedStacks) || 0));
+    const res = Math.max(0, Number(resonanceStacks) || 0);
+    const backlashDamage = cnt > 0 && cleansed > 0
+      ? Math.round(cleansed * (16 + Math.min(16, (cnt - 1) * 4)) * (1 + res * 0.025 + Math.max(0, allyBonus) * 0.6))
+      : 0;
+    return {
+      effectiveCleanseRatio,
+      resistPct: Math.round(resistFactor * 100),
+      backlashDamage
+    };
+  }
+
+  // ==================== 新職業 1：召靈師【召喚編隊（上限 6 隻、滿編合體升階至 Lv.5，效能 O(6) 零卡頓）】 ====================
+  const SUMMON_FLEET_CONFIG = {
+    maxActiveSummons: 6,
+    maxTier: 5,
+    tierPowerStep: 0.28,    // 每次合體升階威力 +28%（Lv.5 = ×2.12）
+    spiritPowerPerStack: 0.06 // 每層【靈能連結】讓所有召喚獸效能 +6%
+  };
+
+  const SUMMON_ARCHETYPES = {
+    spirit_blade: { id: 'spirit_blade', name: '靈劍傀儡', icon: '⚔️', color: '#38bdf8', role: 'dps',     baseInterval: 1.9, baseDmg: 15, baseShield: 0,  baseHeal: 0,  duration: 16, addDebuff: null },
+    stone_golem:  { id: 'stone_golem',  name: '岩靈守衛', icon: '🪨', color: '#60a5fa', role: 'tank',    baseInterval: 2.4, baseDmg: 8,  baseShield: 12, baseHeal: 0,  duration: 18, addBuff: { id: 'thorns', stacks: 1 } },
+    sylph_wisp:   { id: 'sylph_wisp',   name: '翠風精靈', icon: '🧚', color: '#34d399', role: 'support', baseInterval: 2.3, baseDmg: 6,  baseShield: 0,  baseHeal: 9,  duration: 18, stamGain: 5 },
+    ember_chick:  { id: 'ember_chick',  name: '炎鳳幼雛', icon: '🐤', color: '#fb923c', role: 'dot',     baseInterval: 2.0, baseDmg: 12, baseShield: 0,  baseHeal: 0,  duration: 17, addDebuff: { id: 'scorch', stacks: 2 } },
+    volt_drone:   { id: 'volt_drone',   name: '星雷機蜂', icon: '🐝', color: '#facc15', role: 'dps',     baseInterval: 1.5, baseDmg: 13, baseShield: 0,  baseHeal: 0,  duration: 15, addDebuff: { id: 'mark', stacks: 1 } },
+    astral_dragon:{ id: 'astral_dragon',name: '終焉星靈龍', icon: '🐉', color: '#c084fc', role: 'boss',  baseInterval: 2.1, baseDmg: 28, baseShield: 10, baseHeal: 8,  duration: 22, addDebuff: { id: 'vulnerable', stacks: 2 } }
+  };
+
+  /**
+   * 召喚編隊新增／合體升階（嚴格上限 6 隻：已有同類型或達 6 隻上限時直接合體升階並刷新時間，確保效能永不爆炸）
+   */
+  function upsertSummonUnit(fleet, { typeId = 'spirit_blade', ownerId = null, ownerName = '召靈師', ownerColor = '#06b6d4', powerBonus = 0, durationBonus = 0 } = {}, nowSec = 0) {
+    const list = Array.isArray(fleet) ? fleet : [];
+    const arch = SUMMON_ARCHETYPES[typeId] || SUMMON_ARCHETYPES.spirit_blade;
+    const duration = Math.max(8, arch.duration + (Number(durationBonus) || 0));
+
+    // 1. 若已有同類型召喚獸（同玩家優先，否則全隊同類型），直接合體升階
+    let existing = list.find((u) => u.typeId === arch.id && u.ownerId === ownerId);
+    if (!existing && list.length >= SUMMON_FLEET_CONFIG.maxActiveSummons) {
+      existing = list.find((u) => u.typeId === arch.id)
+        || [...list].sort((a, b) => (a.tier - b.tier) || (a.expiresAt - b.expiresAt))[0];
+    }
+
+    if (existing) {
+      const prevTier = existing.tier || 1;
+      existing.tier = Math.min(SUMMON_FLEET_CONFIG.maxTier, prevTier + 1);
+      existing.expiresAt = Math.max(existing.expiresAt || 0, nowSec + duration);
+      existing.maxDuration = Math.max(existing.maxDuration || duration, duration);
+      existing.powerBonus = Math.max(existing.powerBonus || 0, Number(powerBonus) || 0);
+      return { action: existing.tier > prevTier ? 'upgraded' : 'refreshed', unit: existing };
+    }
+
+    const unit = {
+      id: `sum_${arch.id}_${Math.floor(nowSec * 1000)}_${list.length}`,
+      typeId: arch.id,
+      name: arch.name,
+      icon: arch.icon,
+      color: arch.color,
+      role: arch.role,
+      ownerId,
+      ownerName,
+      ownerColor,
+      tier: 1,
+      powerBonus: Number(powerBonus) || 0,
+      interval: arch.baseInterval,
+      cdElapsed: arch.baseInterval * 0.45,
+      createdAt: nowSec,
+      expiresAt: nowSec + duration,
+      maxDuration: duration
+    };
+    list.push(unit);
+    return { action: 'spawned', unit };
+  }
+
+  function computeSummonOutput(unit, spiritStacks = 0, hasteStacks = 0, mightStacks = 0) {
+    const arch = SUMMON_ARCHETYPES[unit && unit.typeId] || SUMMON_ARCHETYPES.spirit_blade;
+    const tier = clamp(Math.floor(Number(unit && unit.tier) || 1), 1, SUMMON_FLEET_CONFIG.maxTier);
+    const tierMult = 1 + (tier - 1) * SUMMON_FLEET_CONFIG.tierPowerStep;
+    const spiritMult = 1 + Math.max(0, Number(spiritStacks) || 0) * SUMMON_FLEET_CONFIG.spiritPowerPerStack;
+    const ownerMult = 1 + Math.max(0, Number(unit && unit.powerBonus) || 0);
+    const totalMult = tierMult * spiritMult * ownerMult;
+    const effectiveInterval = Number(Math.max(0.75, arch.baseInterval / (1 + Math.min(50, Math.max(0, Number(hasteStacks) || 0)) * 0.012)).toFixed(2));
+    return {
+      dmg: arch.baseDmg > 0 ? Math.round((arch.baseDmg + Math.max(0, Number(mightStacks) || 0) * 0.8) * totalMult) : 0,
+      shield: arch.baseShield > 0 ? Math.round(arch.baseShield * totalMult * COMBAT_BALANCE_CONFIG.shieldGainMultiplier) : 0,
+      heal: arch.baseHeal > 0 ? Math.round(arch.baseHeal * totalMult) : 0,
+      stamGain: arch.stamGain ? Math.round(arch.stamGain * (1 + (tier - 1) * 0.15)) : 0,
+      effectiveInterval,
+      arch
+    };
+  }
+
+  // ==================== 新職業 2：猩紅契約師【自殘獻祭＋背水高上限＋血盾反哺＋25s 不屈免死容錯】 ====================
+  const BLOODMAGE_CONFIG = {
+    minRemainHpRatio: 0.08,     // 自殘永遠至少保留 8% Max HP，絕不會自己把自己扣死
+    bloodShieldConvert: 0.65,   // 獻祭扣掉的 HP 有 65% 立即轉為臨時護盾（讓你穩穩待在危險高傷血線）
+    maxMissingBoostPct: 0.85,   // 最多計算 85% 已損失血量
+    missingDmgScale: 1.15,      // 最高近 ×1.98 背水傷害倍率（全遊戲 6-7 件成形最高上限）
+    undyingCooldownSec: 25,     // 不屈契約防秒殺冷卻 25 秒
+    undyingLockHpRatio: 0.15,   // 觸發不屈時鎖血 15% Max HP
+    undyingShieldRatio: 0.28    // 並立刻賦予 28% Max HP 緊急血盾
+  };
+
+  function computeBloodmageMissingHpMultiplier(currentHp, maxHp) {
+    const maxH = Math.max(1, Number(maxHp) || 320);
+    const curH = clamp(Number(currentHp) || 0, 0, maxH);
+    const missingPct = clamp(1 - curH / maxH, 0, BLOODMAGE_CONFIG.maxMissingBoostPct);
+    return Number((1 + missingPct * BLOODMAGE_CONFIG.missingDmgScale).toFixed(3));
+  }
+
+  function computeSelfSacrificeOutcome(currentHp, maxHp, sacrificePct = 0.06, shieldConvertRatio = BLOODMAGE_CONFIG.bloodShieldConvert) {
+    const maxH = Math.max(1, Number(maxHp) || 320);
+    const curH = clamp(Number(currentHp) || 0, 0, maxH);
+    const minRemain = Math.max(1, Math.round(maxH * BLOODMAGE_CONFIG.minRemainHpRatio));
+    const desired = Math.max(1, Math.round(maxH * clamp(Number(sacrificePct) || 0.06, 0.01, 0.25)));
+    const actualLost = Math.max(0, Math.min(desired, Math.max(0, curH - minRemain)));
+    const nextHp = Math.max(minRemain, curH - actualLost);
+    const shieldGained = actualLost > 0 ? Math.max(1, Math.round(actualLost * clamp(Number(shieldConvertRatio) || 0.65, 0, 1))) : 0;
+    const pactStacks = actualLost > 0 ? Math.max(1, Math.round(actualLost / Math.max(10, maxH * 0.03))) : 0;
+    return {
+      actualLost,
+      nextHp,
+      shieldGained,
+      pactStacks,
+      missingHpMult: computeBloodmageMissingHpMultiplier(nextHp, maxH)
+    };
   }
 
   // ==================== 關卡開局／換關防護護盾（防高攻 Boss 開局秒殺，同時不過度寬鬆） ====================
@@ -1203,19 +1546,169 @@
     return awards.slice(0, 3);
   }
 
+  // 棋盤左側「主戰角色」動態舞台名單與動作回饋規則（初音／夢子／蕾米／芙蘭／靈夢）
+  const MAIN_FIGHTER_IDS = ['miku', 'yumeko', 'remilia', 'flandre', 'reimu'];
+  const MAIN_FIGHTERS = {
+    miku: {
+      id: 'miku',
+      shortName: '初音',
+      name: '初音・蒼音歌姬',
+      title: '音律連奏主戰',
+      accent: '#2dd4bf',
+      accent2: '#38bdf8',
+      glow: 'rgba(45, 212, 191, 0.48)',
+      weaponLabel: '蒼音大蔥麥克風',
+      searchKeyword: '蒼音',
+      particles: ['♪', '♫', '✦', '🎵'],
+      lines: {
+        attack: ['蒼音連奏♪', '雙馬尾全開！', '節拍加速♪'],
+        crit:   ['未來安可爆發♪', '滿格音浪全開！'],
+        coop:   ['全場大合唱安可♪', '音律共鳴最大出力！'],
+        heal:   ['治癒旋律♪', '補滿元氣吧！'],
+        hurt:   ['嗚哇！撐住！', '別打斷節奏啦！'],
+        victory:['LIVE 大成功♪', '完美謝幕！'],
+        poke:   ['要開始合奏了嗎♪', '再多放幾把大蔥吧♪', '節拍準備就緒！']
+      }
+    },
+    yumeko: {
+      id: 'yumeko',
+      shortName: '夢子',
+      name: '夢子・緋瞳賭后',
+      title: '狂賭王牌主戰',
+      accent: '#f43f5e',
+      accent2: '#fbbf24',
+      glow: 'rgba(244, 63, 94, 0.50)',
+      weaponLabel: '緋紅同花順王牌',
+      searchKeyword: '緋瞳',
+      particles: ['♠', '♥', '♦', '🎲'],
+      lines: {
+        attack: ['來豪賭一場吧♥', '同花順出擊！', '再加注一點♪'],
+        crit:   ['全押大獲全勝♥', '這就是狂賭的快感！'],
+        coop:   ['狂宴全押連攜♥', '命運籌碼翻倍！'],
+        heal:   ['籌碼回補囉♥', '賭局才剛開始呢'],
+        hurt:   ['呼呼…好刺激呢♥', '越危險越興奮♪'],
+        victory:['完美的勝局呢♥', '通殺全場！'],
+        poke:   ['今晚要下多少注呢♥', '命運輪盤轉起來！', '讓我看看你的底牌♪']
+      }
+    },
+    remilia: {
+      id: 'remilia',
+      shortName: '蕾米',
+      name: '蕾米・紅魔大小姐',
+      title: '緋紅神槍主戰',
+      accent: '#e11d48',
+      accent2: '#c084fc',
+      glow: 'rgba(225, 29, 72, 0.52)',
+      weaponLabel: '神槍・岡格尼爾',
+      searchKeyword: '紅魔',
+      particles: ['🦇', '✦', '🌙', '🩸'],
+      lines: {
+        attack: ['岡格尼爾貫穿！', '命運由我改寫！', '紅月降臨！'],
+        crit:   ['神槍・命運終結！', '臣服於紅魔吧！'],
+        coop:   ['紅月命運共鳴！', '夜之女王的審判！'],
+        heal:   ['優雅紅茶時間♪', '血月賜福'],
+        hurt:   ['區區凡人竟敢…！', '弄皺我的洋裝了！'],
+        victory:['理所當然的勝利♪', '命運早已注定'],
+        poke:   ['我的命運可不會輸喔', '這場戰鬥挺有趣的嘛', '紅魔館的威嚴！']
+      }
+    },
+    flandre: {
+      id: 'flandre',
+      shortName: '芙蘭',
+      name: '芙蘭・紅魔二小姐',
+      title: '七彩晶翼主戰',
+      accent: '#f59e0b',
+      accent2: '#ec4899',
+      glow: 'rgba(245, 158, 11, 0.52)',
+      weaponLabel: '魔劍・萊瓦汀',
+      searchKeyword: '芙蘭',
+      particles: ['💎', '✦', '🔥', '🌈'],
+      lines: {
+        attack: ['一起來玩嘛♪', '萊瓦汀揮斬！', '砰的一聲喔！'],
+        crit:   ['禁忌・四重存在！', '全部捏碎囉♪'],
+        coop:   ['七彩晶翼全開！', '煙火超漂亮的對吧♪'],
+        heal:   ['果醬塔好好吃♪', '體力恢復滿檔！'],
+        hurt:   ['好痛！我要生氣囉！', '不准欺負芙蘭！'],
+        victory:['玩得超開心♪', '下次再來玩喔！'],
+        poke:   ['陪芙蘭玩一下嘛♪', '七彩翅膀亮晶晶！', '準備好爆破了嗎？']
+      }
+    },
+    reimu: {
+      id: 'reimu',
+      shortName: '靈夢',
+      name: '靈夢・樂園紅白巫女',
+      title: '夢想封印主戰',
+      accent: '#ef4444',
+      accent2: '#f8fafc',
+      glow: 'rgba(239, 68, 68, 0.48)',
+      weaponLabel: '博麗御幣・陰陽玉',
+      searchKeyword: '靈夢',
+      particles: ['☯', '🎴', '✦', '🌸'],
+      lines: {
+        attack: ['靈符・退散！', '陰陽玉突擊！', '快點解決收工！'],
+        crit:   ['夢想封印・全開！', '異變解決完畢！'],
+        coop:   ['博麗大結界展開！', '七色光玉齊射！'],
+        heal:   ['博麗結界守護！', '淨化恢復！'],
+        hurt:   ['嘖、這傢伙好煩！', '別弄壞神社啊！'],
+        victory:['記得投香油錢喔♪', '異變解決，喝茶去～'],
+        poke:   ['賽錢箱還空著呢…', '今天也要努力除靈', '有香油錢就全力上！']
+      }
+    }
+  };
+
+  function normalizeMainFighterId(id) {
+    const key = String(id || '').trim().toLowerCase();
+    return MAIN_FIGHTERS[key] ? key : 'miku';
+  }
+
+  const FIGHTER_ACTION_SPECS = {
+    attack:  { action: 'attack',  durationMs: 420,  priority: 1 },
+    heal:    { action: 'heal',    durationMs: 520,  priority: 1 },
+    poke:    { action: 'poke',    durationMs: 650,  priority: 2 },
+    hurt:    { action: 'hurt',    durationMs: 480,  priority: 3 },
+    crit:    { action: 'crit',    durationMs: 780,  priority: 4 },
+    coop:    { action: 'coop',    durationMs: 920,  priority: 5 },
+    victory: { action: 'victory', durationMs: 2400, priority: 6 }
+  };
+
+  function resolveMainFighterAction(fighterId, eventKind, rng = Math.random) {
+    const f = MAIN_FIGHTERS[normalizeMainFighterId(fighterId)];
+    const spec = FIGHTER_ACTION_SPECS[eventKind] || FIGHTER_ACTION_SPECS.attack;
+    const pool = (f.lines && f.lines[spec.action]) || f.lines.attack;
+    const idx = Math.floor(rng() * pool.length);
+    return {
+      fighterId: f.id,
+      action: spec.action,
+      durationMs: spec.durationMs,
+      priority: spec.priority,
+      accent: f.accent,
+      accent2: f.accent2,
+      line: pool[Math.min(pool.length - 1, Math.max(0, idx))]
+    };
+  }
+
   return {
     RARITY_ORDER,
     RARITY_DEFS,
     ITEM_TYPE_DEFS,
     ODDS_ANCHORS,
+    SHOP_UPGRADE_CONFIG,
+    SHOP_ODDS_BY_LEVEL,
+    PLAYER_COLORS,
+    HP_UPGRADE_CONFIG,
     SHOP_SOURCE_WEIGHTS,
     STAMINA_CONFIG,
     KEYWORD_STYLES,
     ANIME_TRIO_GUIDES,
+    MAIN_FIGHTER_IDS,
+    MAIN_FIGHTERS,
     PERSONAL_GOLD_CONFIG,
     SHOP_AUTO_REFRESH_SEC,
     GOLD_UPGRADE_CONFIG,
     COMBAT_BALANCE_CONFIG,
+    SUMMON_FLEET_CONFIG,
+    SUMMON_ARCHETYPES,
+    BLOODMAGE_CONFIG,
     STAGE_TRANSITION_CONFIG,
     VFX_LEVELS,
     STATUS_STACK_CAPS,
@@ -1223,7 +1716,14 @@
     CHAOS_MUTATIONS,
     CHEER_REACTIONS,
     classifyItemRarity,
+    getShopUpgradeCost,
+    getShopUpgradeInfo,
     getShopRarityOdds,
+    getHpUpgradeCost,
+    getHpUpgradeInfo,
+    computeTeamMaxHp,
+    getPlayerColorByIndex,
+    summarizeDamageSources,
     pickRarityByOdds,
     rollShopWithClassWeights,
     rollShopWithOdds,
@@ -1245,8 +1745,16 @@
     getStageClearPersonalGold,
     getGoldUpgradeCost,
     getGoldUpgradeBonus,
+    computeMaxTeamShield,
+    resolveIncomingDamageWithShieldLeak,
+    computeBossPhaseAttack,
     computeShieldDecay,
     computeBossShieldShredMultiplier,
+    computeArcanistCleanseDefense,
+    upsertSummonUnit,
+    computeSummonOutput,
+    computeBloodmageMissingHpMultiplier,
+    computeSelfSacrificeOutcome,
     computeStageEntryProtection,
     normalizeVfxLevel,
     getVfxProfile,
@@ -1255,6 +1763,8 @@
     rollChaosMutation,
     pickChaosRouletteTarget,
     mergeShopWithFrozenSlots,
-    buildStageMvpAwards
+    buildStageMvpAwards,
+    normalizeMainFighterId,
+    resolveMainFighterAction
   };
 });

@@ -8,6 +8,8 @@
         ...require('./items/rangerItems'),
         ...require('./items/arcanistItems'),
         ...require('./items/alchemistItems'),
+        ...require('./items/summonerItems'),
+        ...require('./items/bloodmageItems'),
         ...require('./items/sharedItems')
       ]
     );
@@ -19,6 +21,8 @@
       ...(pools.ranger || []),
       ...(pools.arcanist || []),
       ...(pools.alchemist || []),
+      ...(pools.summoner || []),
+      ...(pools.bloodmage || []),
       ...(pools.shared || [])
     ];
     root.GameData = factory(root.GameRules, allItems);
@@ -43,14 +47,16 @@
     haste:     { id: 'haste',     side: 'team', name: '迅捷',     icon: '💨', color: '#34d399', desc: '每層使全隊冷卻速度 +2%（上限 50 層，最高 +100% 避免無 CD 卡頓）' },
     empower:   { id: 'empower',   side: 'team', name: '武器賦能', icon: '✨', color: '#c084fc', desc: '每層使武器與魔導器傷害 +4%，並強化奧術連攜爆發（無層數上限）' },
     resonance: { id: 'resonance', side: 'team', name: '魔力共鳴', icon: '🔮', color: '#a78bfa', desc: '每次施放魔導器額外附加 層數×3 奧術傷害，並放大秘法連攜（無層數上限）' },
-    revive:    { id: 'revive',    side: 'team', name: '回生',     icon: '🌿', color: '#4ade80', desc: '每秒恢復 層數×3 全隊生命；與【腐化】共存時轉化為【血蝕】爆發！（無層數上限）' },
+    revive:    { id: 'revive',    side: 'team', name: '回生',     icon: '🌿', color: '#4ade80', desc: '每秒恢復 層數×3 全隊生命；與【腐化】共存時轉化為穩健【血蝕】傷害！（無層數上限）' },
+    spirit:    { id: 'spirit',    side: 'team', name: '靈能連結', icon: '🌟', color: '#22d3ee', desc: '召靈師核心：每層使【召喚編隊】全體召喚獸傷害／護盾／治療 +6%（無層數上限）' },
+    bloodpact: { id: 'bloodpact', side: 'team', name: '猩紅血契', icon: '🩸', color: '#e11d48', desc: '猩紅契約師核心：每層使獻祭與血契系傷害 +4，並大幅放大血契終極引爆（無層數上限）' },
     // Boss 負面 (Debuff)
-    bleed:      { id: 'bleed',      side: 'boss', name: '流血', icon: '🩸', color: '#fb7185', desc: '每秒造成 層數×4 無視護甲撕裂傷害（無層數上限）' },
-    vulnerable: { id: 'vulnerable', side: 'boss', name: '破甲', icon: '💔', color: '#f43f5e', desc: '每層使 Boss 受到的所有傷害 +2.5%（無層數上限，Boss 週期淨化可消減）' },
+    bleed:      { id: 'bleed',      side: 'boss', name: '流血', icon: '🩸', color: '#fb7185', desc: '每秒造成 層數×4 無視護甲撕裂傷害（秘術師在場再 +25%，無層數上限）' },
+    vulnerable: { id: 'vulnerable', side: 'boss', name: '破甲', icon: '💔', color: '#f43f5e', desc: '每層使 Boss 受到的所有傷害 +2.5%（無層數上限，秘術師可減緩淨化並觸發淨化反噬）' },
     mark:       { id: 'mark',       side: 'boss', name: '獵印', icon: '🏹', color: '#fde047', desc: 'Boss 每次受擊額外承受 層數×2 精準穿透傷害，暴擊時觸發齊射連攜（無層數上限）' },
-    corrupt:    { id: 'corrupt',    side: 'boss', name: '腐化', icon: '☠️', color: '#a3e635', desc: '每秒侵蝕 層數×4 暗影毒傷並使 Boss 再生減半；與【回生】觸發無上限【血蝕】增幅！（無層數上限）' },
+    corrupt:    { id: 'corrupt',    side: 'boss', name: '腐化', icon: '☠️', color: '#a3e635', desc: '每秒侵蝕 層數×4 暗影毒傷並使 Boss 再生減半；與【回生】觸發穩健【血蝕】增幅！（無層數上限）' },
     weaken:     { id: 'weaken',     side: 'boss', name: '虛弱', icon: '⛓️', color: '#c084fc', desc: '每層使 Boss 攻擊力降低 1.5%（上限 40 層，最多降攻 55%）' },
-    scorch:     { id: 'scorch',     side: 'boss', name: '熾灼', icon: '☄️', color: '#fbbf24', desc: '每秒灼燒 層數×4 秘火傷害，可與【魔力共鳴】聯動超載（無層數上限）' }
+    scorch:     { id: 'scorch',     side: 'boss', name: '熾灼', icon: '☄️', color: '#fbbf24', desc: '每秒灼燒 層數×4 秘火傷害（秘術師在場 +25%），可與【魔力共鳴】聯動超載（無層數上限）' }
   };
 
   // 8 大基礎關卡頭目（逐關變強；嚴禁 Boss 破壞或打亂玩家背包棋盤）
@@ -225,18 +231,18 @@
     };
   }
 
-  // 5 大職業（各自擁有高度辨識度的核心詞條與不可替代的團隊連攜定位）
+  // 7 大職業（各自擁有高度辨識度的核心定位、6-7 件成形平衡曲線與不可替代的團隊連攜）
   const CLASSES = {
     berserker: {
       id: 'berserker', name: '狂戰士', icon: '🪓', color: '#ef4444',
       signatureKeywords: ['流血', '嗜血連擊', '破甲', '戰意'],
-      passiveDesc: '核心詞條【流血】【嗜血連擊】：武器傷害 +12%；造成傷害時吸取 14% 生命並有 40% 機率疊加 1 層【戰意】',
-      passiveMods: (ctx) => ctx.def && ctx.def.type === 'weapon' ? [{ stat: 'damage', op: 'pctAdd', value: 0.12 }] : [],
+      passiveDesc: '【肉搏吸血・高血戰士】團隊血量上限 +60、武器傷害 +18%；造成傷害時吸取 16% 生命並有 45% 機率疊加 1 層【戰意】',
+      passiveMods: (ctx) => ctx.def && ctx.def.type === 'weapon' ? [{ stat: 'damage', op: 'pctAdd', value: 0.18 }] : [],
       onTrigger: ({ dmg }) => {
         if (dmg > 0) {
           return {
-            heal: Math.max(1, Math.round(dmg * 0.14)),
-            addBuff: Math.random() < 0.40 ? { id: 'might', stacks: 1 } : null
+            heal: Math.max(1, Math.round(dmg * 0.16)),
+            addBuff: Math.random() < 0.45 ? { id: 'might', stacks: 1 } : null
           };
         }
         return null;
@@ -244,52 +250,78 @@
     },
     paladin: {
       id: 'paladin', name: '聖騎士', icon: '🛡️', color: '#3b82f6',
-      signatureKeywords: ['尖刺反傷', '護盾引爆', '堅壁', '回生'],
-      passiveDesc: '核心詞條【尖刺反傷】【護盾引爆】：護盾獲得 +15%；獲得護盾時治療 4 生命並疊加 1 層【尖刺】',
+      signatureKeywords: ['尖刺反傷', '護盾引爆', '堅壁', '護盾過熱'],
+      passiveDesc: '【穩健坦盾・反傷爆盾副C】護盾獲得 +15%；獲得護盾時治療 5 生命抵銷穿盾漏傷並疊加 1 層【尖刺】，中後期以【護盾引爆】轉化穩健輸出',
       passiveMods: () => [{ stat: 'shield', op: 'pctAdd', value: 0.15 }],
       onTrigger: ({ shield }) => {
-        if (shield > 0) return { heal: 4, addBuff: { id: 'thorns', stacks: 1 } };
+        if (shield > 0) return { heal: 5, addBuff: { id: 'thorns', stacks: 1 } };
         return null;
       }
     },
     ranger: {
       id: 'ranger', name: '遊俠', icon: '🏹', color: '#22c55e',
-      signatureKeywords: ['獵印', '暴擊連擊', '專注', '迅捷'],
-      passiveDesc: '核心詞條【獵印】【暴擊連擊】：冷卻速度 +10%；每觸發 3 次治療 8 血、回 6 體力並疊 1 層【迅捷】【專注】',
-      passiveMods: () => [{ stat: 'cooldownSpeed', op: 'pctAdd', value: 0.10 }],
+      signatureKeywords: ['獵印', '壓制射擊', '暴擊連擊', '迅捷'],
+      passiveDesc: '【純傷天花板・牽制輔佐】冷卻速度 +12%、暴擊傷害 +15%（1.80×）；每觸發 3 次發動【壓制射擊】：施加 2 層【虛弱】、擊退 Boss 攻速條 0.35s 並回 7 體力＋1【迅捷】【專注】',
+      passiveMods: () => [{ stat: 'cooldownSpeed', op: 'pctAdd', value: 0.12 }],
       onTrigger: ({ ownerPlayer }) => {
         if (!ownerPlayer) return null;
         ownerPlayer.triggerCounter = (ownerPlayer.triggerCounter || 0) + 1;
         if (ownerPlayer.triggerCounter % 3 === 0) {
-          return { heal: 8, stamGain: 6, addBuff: { id: 'haste', stacks: 1 }, addBuff2: { id: 'focus', stacks: 1 } };
+          return {
+            stamGain: 7,
+            addBuff: { id: 'haste', stacks: 1 },
+            addBuff2: { id: 'focus', stacks: 1 },
+            addDebuff: { id: 'weaken', stacks: 2 },
+            bossDelaySec: 0.35
+          };
         }
         return null;
       }
     },
     arcanist: {
       id: 'arcanist', name: '秘術師', icon: '🔮', color: '#a855f7',
-      signatureKeywords: ['武器賦能', '魔力共鳴', '熾灼'],
-      passiveDesc: '核心詞條【武器賦能】【魔力共鳴】：體力消耗 -20%；觸發道具時若體力 ≥ 45，治療 6 生命並賦予 1 層【武器賦能】',
+      signatureKeywords: ['魔印銘刻', '淨化反噬', '熾灼', '魔力共鳴'],
+      passiveDesc: '【負面純狀態・抗淨化核爆】體力消耗 -20%、全隊負面持續傷害 +25%；【魔印銘刻】使 Boss 淨化效率減緩 42% 並將被淨化的每層負面引爆為巨額【淨化反噬】！',
       passiveMods: () => [{ stat: 'staminaCost', op: 'pctAdd', value: -0.20 }],
       onTrigger: ({ teamStaminaBefore }) => {
-        if (teamStaminaBefore >= 45) {
-          return { heal: 6, addBuff: { id: 'empower', stacks: 1 } };
+        if (teamStaminaBefore >= 40) {
+          return { addBuff: { id: 'empower', stacks: 1 }, addDebuff: { id: 'scorch', stacks: 1 } };
         }
-        return null;
+        return { addDebuff: { id: 'scorch', stacks: 1 } };
       }
     },
     alchemist: {
-      id: 'alchemist', name: '鍊金術士', icon: '⚗️', color: '#eab308',
-      signatureKeywords: ['腐化', '回生', '體力灌注', '血蝕反應'],
-      passiveDesc: '核心詞條【腐化】【回生】【血蝕反應】：治療與回體 +20%；觸發藥水/食物時賦予 1 層【回生】並施加 2 層【腐化】',
+      id: 'alchemist', name: '草藥師', icon: '🌿', color: '#eab308',
+      signatureKeywords: ['回生', '腐化', '體力灌注', '血蝕反應'],
+      passiveDesc: '【穩健續航・受控血蝕副C】治療與回體 +22%；在 15% 穿盾扣血下穩固全隊血線，觸發藥水/食物/治療時疊加 1【回生】與 2【腐化】轉化穩健副輸出',
       passiveMods: () => [
-        { stat: 'heal', op: 'pctAdd', value: 0.20 },
-        { stat: 'staminaGain', op: 'pctAdd', value: 0.20 }
+        { stat: 'heal', op: 'pctAdd', value: 0.22 },
+        { stat: 'staminaGain', op: 'pctAdd', value: 0.22 }
       ],
       onTrigger: ({ def, heal }) => {
         if (def.type === 'potion' || def.type === 'food' || heal > 0) {
           return { addBuff: { id: 'revive', stacks: 1 }, addDebuff: { id: 'corrupt', stacks: 2 } };
         }
+        return null;
+      }
+    },
+    summoner: {
+      id: 'summoner', name: '召靈師', icon: '🌟', color: '#06b6d4',
+      signatureKeywords: ['召喚編隊', '合體升階', '靈能連結'],
+      passiveDesc: '【召喚編隊流・上限 6 隻零卡頓】喚出靈獸自動協戰，滿編自動【合體升階】至 Lv.5；每次觸發道具使場上召喚獸冷卻推進 0.14s 並疊加 1 層【靈能連結】',
+      passiveMods: () => [{ stat: 'cooldownSpeed', op: 'pctAdd', value: 0.06 }],
+      onTrigger: ({ def }) => ({
+        addBuff: { id: 'spirit', stacks: def && def.summon ? 1 : (Math.random() < 0.5 ? 1 : 0) },
+        summonAdvanceSec: 0.14
+      })
+    },
+    bloodmage: {
+      id: 'bloodmage', name: '猩紅契約師', icon: '🩸', color: '#e11d48',
+      signatureKeywords: ['獻祭', '背水增傷', '猩紅血契', '不屈契約'],
+      passiveDesc: '【高風險自殘・全場最高上限】獻祭 HP 轉化 65% 血盾並吃最高近 ×1.98【背水增傷】；全隊享每 25 秒 1 次【不屈契約】防秒殺鎖血容錯，與草藥師／聖騎士連攜極佳',
+      passiveMods: () => [{ stat: 'damage', op: 'pctAdd', value: 0.10 }],
+      onTrigger: ({ dmg }) => {
+        if (dmg > 0) return { addBuff: { id: 'bloodpact', stacks: 1 } };
         return null;
       }
     }
@@ -342,6 +374,8 @@
       addDebuff2: it.addDebuff2 || null,
       combo: it.combo || null,
       coopSynergy: it.coopSynergy || null,
+      summon: it.summon || null,
+      selfHarm: it.selfHarm || null,
       star: it.star || null,
       color: it.color || (clsMeta ? clsMeta.color : SHARED_COLOR),
       desc: it.desc
