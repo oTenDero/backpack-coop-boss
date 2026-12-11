@@ -19,8 +19,8 @@
       ranger:    { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.085, cropY: 0.23, cropW: 0.165, cropH: 0.34, bgPos: '15% 34%', accent: '#2dd4bf', label: '蒼音蔥歌姬' },
       arcanist:  { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.625, cropY: 0.22, cropW: 0.165, cropH: 0.34, bgPos: '71% 33%', accent: '#c084fc', label: '幻想巫女姬' },
       alchemist: { src: '/src/assets/images/anime_login_banner_1796867196751.jpg', cropX: 0.790, cropY: 0.22, cropW: 0.165, cropH: 0.34, bgPos: '88% 34%', accent: '#eab308', label: '紫羅草藥姬' },
-      summoner:  { src: '/src/assets/images/class_summoner_portrait_1796951994927.jpg', isFullPortrait: true, bgPos: '50% 24%', accent: '#06b6d4', label: '星靈召靈姬' },
-      bloodmage: { src: '/src/assets/images/class_bloodmage_portrait_1796951995705.jpg', isFullPortrait: true, bgPos: '50% 24%', accent: '#e11d48', label: '猩紅血契姬' }
+      summoner:  { src: '/src/assets/images/class_summoner_portrait_1796987095428.jpg', isFullPortrait: true, bgPos: '50% 28%', accent: '#06b6d4', label: '星靈召靈姬' },
+      bloodmage: { src: '/src/assets/images/class_bloodmage_portrait_1796987098216.jpg', isFullPortrait: true, bgPos: '50% 24%', accent: '#e11d48', label: '猩紅血契姬' }
     },
     // 三大看板指引精靈（初音 / 夢子 / 東方蕾米）高解析獨立立繪
     guides: {

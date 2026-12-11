@@ -261,18 +261,10 @@ function countPlayersByClass(room, classId) {
   return c;
 }
 
-function grantTeamShield(room, rawAmount, { bypassOverheat = false } = {}) {
+function grantTeamShield(room, rawAmount) {
   if (!room || !room.team || !(rawAmount > 0)) return 0;
-  const overheatMult = !bypassOverheat && (room.team.shieldOverheatTimer || 0) > 0
-    ? COMBAT_BALANCE_CONFIG.detonateOverheatShieldMult
-    : 1.0;
-  const adjusted = Math.max(1, Math.round(rawAmount * overheatMult));
-  const maxShield = room.team.maxShield || computeMaxTeamShield(room.team.maxHp);
-  const roomLeft = Math.max(0, maxShield - room.team.shield);
-  const applied = Math.min(roomLeft, adjusted);
-  if (applied > 0) {
-    room.team.shield += applied;
-  }
+  const applied = Math.max(1, Math.round(rawAmount));
+  room.team.shield += applied;
   return applied;
 }
 
@@ -295,8 +287,7 @@ function recalculateTeamMaxHp(room, healDelta = true) {
   const prevMax = room.team.maxHp || breakdown.maxHp;
   room.team.maxHp = breakdown.maxHp;
   room.team.maxHpBreakdown = breakdown;
-  room.team.maxShield = computeMaxTeamShield(breakdown.maxHp);
-  room.team.shield = Math.min(room.team.maxShield, room.team.shield);
+  room.team.maxShield = null;
   if (healDelta && breakdown.maxHp > prevMax) {
     room.team.hp = Math.min(breakdown.maxHp, room.team.hp + (breakdown.maxHp - prevMax));
   } else {
@@ -474,7 +465,7 @@ function createRoom(code) {
       maxHp: HP_UPGRADE_CONFIG.baseMaxHp,
       maxHpBreakdown: computeTeamMaxHp({ stageNum: 1 }),
       shield: 0,
-      maxShield: computeMaxTeamShield(HP_UPGRADE_CONFIG.baseMaxHp),
+      maxShield: null,
       shieldOverheatTimer: 0,
       undyingCooldown: 0,
       undyingGuardTimer: 0,
@@ -768,13 +759,12 @@ function startBattle(room, stageNum = room.selectedStage) {
     itemDefs: ITEM_DEFS,
     berserkerCount
   });
-  const startMaxShield = computeMaxTeamShield(startHpBreakdown.maxHp);
   room.team = {
     hp: startHpBreakdown.maxHp,
     maxHp: startHpBreakdown.maxHp,
     maxHpBreakdown: startHpBreakdown,
-    shield: Math.min(startMaxShield, protection.shield),
-    maxShield: startMaxShield,
+    shield: protection.shield,
+    maxShield: null,
     shieldOverheatTimer: 0,
     undyingCooldown: 0,
     undyingGuardTimer: 0,
@@ -835,7 +825,7 @@ function advanceNextStage(room) {
   room.boss.attackTimer = -protection.graceSec;
   recalculateTeamMaxHp(room, false);
   room.team.hp = room.team.maxHp;
-  room.team.shield = Math.min(room.team.maxShield || computeMaxTeamShield(room.team.maxHp), protection.shield);
+  room.team.shield = protection.shield;
   room.team.shieldOverheatTimer = 0;
   room.team.undyingCooldown = 0;
   room.team.undyingGuardTimer = 0;
@@ -1253,19 +1243,17 @@ function resolveCoopSynergy(room, item, def, currentHeal) {
     }
   } else if (coop.trigger === 'shield_and_thorns') {
     if (room.team.shield >= 8 && (tb.thorns || 0) > 0) {
-      const consumed = Math.max(4, Math.floor(room.team.shield * (coop.consumeRatio || 0.25)));
+      const consumed = Math.max(4, Math.floor(room.team.shield * (coop.consumeRatio || 0.80)));
       room.team.shield = Math.max(0, room.team.shield - consumed);
-      room.team.shieldOverheatTimer = COMBAT_BALANCE_CONFIG.detonateOverheatSec;
       bonusDmg = computeShieldDetonationDamage(consumed, tb.thorns, coop.shieldMult || 1.15, coop.thornsMult || 8, div.allyBonus);
       bonusHeal = 6;
       theme = 'holy_nova';
       fired = bonusDmg > 0;
     }
   } else if (coop.trigger === 'shield_detonate_team') {
-    const consumed = Math.floor(room.team.shield * (coop.consumeRatio || 0.65));
+    const consumed = Math.floor(room.team.shield * (coop.consumeRatio || 0.80));
     if (consumed >= 12 || (tb.thorns || 0) >= 3) {
       room.team.shield = Math.max(0, room.team.shield - consumed);
-      room.team.shieldOverheatTimer = COMBAT_BALANCE_CONFIG.detonateOverheatSec;
       bonusDmg = computeShieldDetonationDamage(consumed, tb.thorns, coop.shieldMult || 1.55, coop.thornsMult || 10, div.allyBonus);
       theme = 'holy_nova';
       fired = bonusDmg > 0;
@@ -1569,9 +1557,6 @@ function tickRoom(room) {
       room.pendingEvents.push({ type: 'shop_auto_refresh', text: '🔄 個人商店已自動免費刷新！（已鎖住商品保留）' });
     }
 
-    if (room.team.shieldOverheatTimer > 0) {
-      room.team.shieldOverheatTimer = Math.max(0, room.team.shieldOverheatTimer - DT);
-    }
     if (room.team.undyingCooldown > 0) {
       room.team.undyingCooldown = Math.max(0, room.team.undyingCooldown - DT);
     }
@@ -1933,10 +1918,9 @@ function tickRoom(room) {
             }
           }
           if (c.shieldDetonate && room.team.shield >= (c.shieldDetonate.minShield || 14)) {
-            const consumed = Math.floor(room.team.shield * (c.shieldDetonate.consumeRatio || 0.45));
+            const consumed = Math.floor(room.team.shield * (c.shieldDetonate.consumeRatio || 0.80));
             if (consumed > 0) {
               room.team.shield = Math.max(0, room.team.shield - consumed);
-              room.team.shieldOverheatTimer = COMBAT_BALANCE_CONFIG.detonateOverheatSec;
               comboBurstDmg += computeShieldDetonationDamage(
                 consumed,
                 room.teamBuffs.thorns || 0,
@@ -2387,8 +2371,8 @@ function tickRoom(room) {
       maxHp: room.team.maxHp,
       maxHpBreakdown: room.team.maxHpBreakdown || computeTeamMaxHp({ stageNum: room.boss.stage }),
       shield: Math.round(room.team.shield),
-      maxShield: room.team.maxShield || computeMaxTeamShield(room.team.maxHp),
-      shieldOverheatTimer: Number((room.team.shieldOverheatTimer || 0).toFixed(1)),
+      maxShield: null,
+      shieldOverheatTimer: 0,
       hasBloodmage: countPlayersByClass(room, 'bloodmage') > 0,
       undyingCooldown: Number((room.team.undyingCooldown || 0).toFixed(1)),
       undyingGuardTimer: Number((room.team.undyingGuardTimer || 0).toFixed(1)),

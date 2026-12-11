@@ -882,8 +882,9 @@ test('Shop Upgrade Lv.0..10 odds, Max HP scaling, distinct Player Colors, and pe
   assert.equal(summary[3].sharePct, 10);
 });
 
-test('7-Class Overhaul: 85% shield leak, shield cap, Boss enrage, Arcanist backlash, O(6) Summon Fleet, and Bloodmage self-sacrifice', () => {
+test('7-Class Overhaul: 85% shield leak, uncapped shield & 80% detonation, Boss enrage, Arcanist backlash, O(6) Summon Fleet, and Bloodmage self-sacrifice', () => {
   const {
+    COMBAT_BALANCE_CONFIG,
     computeTeamMaxHp,
     computeMaxTeamShield,
     resolveIncomingDamageWithShieldLeak,
@@ -897,11 +898,23 @@ test('7-Class Overhaul: 85% shield leak, shield cap, Boss enrage, Arcanist backl
     computeSelfSacrificeOutcome
   } = require('./gameRules');
 
-  // 1. Berserker +60 Team Max HP & 1.5x Shield Cap
+  // 1. Berserker +60 Team Max HP & Uncapped Shield + 80% Detonation Consume (no overheat)
   const hpWithZerk = computeTeamMaxHp({ stageNum: 1, berserkerCount: 1 });
   assert.equal(hpWithZerk.classBonus, 60);
   assert.equal(hpWithZerk.maxHp, 380);
-  assert.equal(computeMaxTeamShield(380), 570);
+  assert.equal(computeMaxTeamShield(380), null, 'Shield must be uncapped');
+  assert.equal(COMBAT_BALANCE_CONFIG.detonateOverheatSec, 0, 'Shield detonation must not trigger overheat');
+  assert.equal(COMBAT_BALANCE_CONFIG.detonateOverheatShieldMult, 1.0, 'Shield gain multiplier must stay 1.0 after detonation');
+  assert.equal(COMBAT_BALANCE_CONFIG.shieldDetonateConsumeRatio, 0.80);
+
+  const { ITEM_DEFS } = require('./classesAndItems');
+  assert.equal(ITEM_DEFS.pa_r14.combo.shieldDetonate.consumeRatio, 0.80);
+  assert.equal(ITEM_DEFS.pa_e08.coopSynergy.consumeRatio, 0.80);
+  assert.equal(ITEM_DEFS.pa_l07.coopSynergy.consumeRatio, 0.80);
+  assert.equal(ITEM_DEFS.pa_l11.combo.shieldDetonate.consumeRatio, 0.80);
+  for (const k of ['pa_r14', 'pa_e08', 'pa_l07', 'pa_l11']) {
+    assert.ok(!ITEM_DEFS[k].desc.includes('護盾過熱'), `${k} desc should not mention overheat`);
+  }
 
   // 2. 85% Shield Block + 15% Mandatory HP Leak
   const fullShieldHit = resolveIncomingDamageWithShieldLeak(100, 300, 1.0);

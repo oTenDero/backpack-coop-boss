@@ -139,7 +139,6 @@
   // 關鍵詞條高亮色彩表（供 Tooltip 與提示系統共用）
   const KEYWORD_STYLES = {
     '護盾引爆': { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.18)', border: '#0284c7' },
-    '護盾過熱': { color: '#fb923c', bg: 'rgba(251, 146, 60, 0.20)', border: '#ea580c' },
     '護盾穿透': { color: '#fda4af', bg: 'rgba(244, 63, 94, 0.18)', border: '#e11d48' },
     '尖刺':     { color: '#fb923c', bg: 'rgba(251, 146, 60, 0.18)', border: '#ea580c' },
     '尖刺反傷': { color: '#fb923c', bg: 'rgba(251, 146, 60, 0.20)', border: '#ea580c' },
@@ -969,13 +968,14 @@
     };
   }
 
-  // ==================== 戰鬥攻防平衡（85% 護盾抵擋＋15% 穿盾扣血＋護盾上限＋爆盾過熱＋時間狂暴） ====================
+  // ==================== 戰鬥攻防平衡（85% 護盾抵擋＋15% 穿盾扣血＋護盾無上限＋80% 爆盾消耗＋時間狂暴） ====================
   const COMBAT_BALANCE_CONFIG = {
     shieldGainMultiplier: 0.82,       // 裝備產盾係數
     shieldAbsorbRatio: 0.85,          // 護盾最多抵擋 85% 傷害，剩餘 15% 必扣本體 HP（凸顯回血與血量上限價值）
-    maxShieldHpMultiplier: 1.5,       // 團隊護盾上限 = 最大血量的 1.5 倍（避免無限滾盾）
-    detonateOverheatSec: 1.8,         // 觸發【護盾引爆】後進入 1.8 秒護盾過熱
-    detonateOverheatShieldMult: 0.65, // 護盾過熱期間產盾效率降至 65%，增加爆盾風險與節奏感
+    maxShieldHpMultiplier: null,      // 護盾不設上限
+    shieldDetonateConsumeRatio: 0.80, // 觸發【護盾引爆】時消耗現有護盾的 80%（不再降產盾效率）
+    detonateOverheatSec: 0,           // 已取消爆盾過熱懲罰
+    detonateOverheatShieldMult: 1.0,  // 爆盾後維持 100% 正常產盾
     shieldDecayIntervalSec: 2.0,      // 每 2 秒自然衰減部分護盾（開局 2 秒保護期不衰減）
     shieldDecayRatio: 0.08,           // 每次衰減目前護盾 8%
     shieldDecayMinFlat: 3,            // 至少衰減 3 點
@@ -983,8 +983,8 @@
     bossEnrageExpStep: 0.16           // 第 3 階段起每升 1 階額外乘算 ×1.16 狂暴增傷，迫使玩家兼顧輸出與生存
   };
 
-  function computeMaxTeamShield(maxHp = 320) {
-    return Math.max(100, Math.round(Math.max(1, Number(maxHp) || 320) * COMBAT_BALANCE_CONFIG.maxShieldHpMultiplier));
+  function computeMaxTeamShield() {
+    return null; // 護盾不設上限
   }
 
   /**

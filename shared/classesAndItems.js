@@ -250,7 +250,7 @@
     },
     paladin: {
       id: 'paladin', name: '聖騎士', icon: '🛡️', color: '#3b82f6',
-      signatureKeywords: ['尖刺反傷', '護盾引爆', '堅壁', '護盾過熱'],
+      signatureKeywords: ['尖刺反傷', '護盾引爆', '堅壁', '回生'],
       passiveDesc: '【穩健坦盾・反傷爆盾副C】護盾獲得 +15%；獲得護盾時治療 5 生命抵銷穿盾漏傷並疊加 1 層【尖刺】，中後期以【護盾引爆】轉化穩健輸出',
       passiveMods: () => [{ stat: 'shield', op: 'pctAdd', value: 0.15 }],
       onTrigger: ({ shield }) => {

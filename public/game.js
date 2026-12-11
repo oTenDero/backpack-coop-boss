@@ -2107,16 +2107,9 @@
     const hpRatio = team.maxHp > 0 ? team.hp / team.maxHp : 0;
     const hpPct = `${Math.max(0, Math.min(100, hpRatio * 100))}%`;
     document.getElementById('team-shield').textContent = team.shield;
-    const shieldCapEl = document.getElementById('team-shield-cap');
-    if (shieldCapEl) {
-      shieldCapEl.textContent = ` / ${team.maxShield || Math.round(team.maxHp * 1.5)}`;
-    }
     const mechRowEl = document.getElementById('team-mechanics-row');
     if (mechRowEl) {
       const pills = [];
-      if ((team.shieldOverheatTimer || 0) > 0) {
-        pills.push(`<span class="mech-pill overheat" title="護盾引爆後短暫過熱：產盾效率降至 65%">🔥 過熱 ${Number(team.shieldOverheatTimer).toFixed(1)}s</span>`);
-      }
       if (team.hasBloodmage) {
         const uCd = Number(team.undyingCooldown || 0);
         if (uCd <= 0) {
