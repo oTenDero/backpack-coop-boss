@@ -4,6 +4,8 @@
   "description": "Multiplayer Co-op Backpack Battles Boss Fight MVP",
   "main": "server.js",
   "scripts": {
+    "dev": "node server.js",
+    "build": "node -e \"console.log('Static bundle ready')\"",
     "start": "node server.js"
   },
   "dependencies": {

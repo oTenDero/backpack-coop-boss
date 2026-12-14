@@ -1011,6 +1011,98 @@ test('In-game Changelog history (newest-first) and unified 5-fighter tactical ti
   assert.ok(reimuTip.text.includes('夢想封印') || reimuTip.text.includes('蓄力'), 'Reimu must react to boss charging');
 });
 
+test('Zero-dependency Cloud Run fallback: Native HTTP static server, path traversal guard, static icon bundle & RFC 6455 WebSocket', async () => {
+  const fs = require('fs');
+  const http = require('http');
+  const path = require('path');
+  const WebSocketClient = require('ws');
+  const { createNativeStaticHandler, NativeWebSocketShim } = require('./nativeServerFallback');
+
+  // Static icon fallback file exists and defines window.GiIcons
+  const staticIconsPath = path.join(__dirname, 'giIconBundle.static.js');
+  assert.ok(fs.existsSync(staticIconsPath), 'shared/giIconBundle.static.js must exist for zero-dep deploy');
+  const staticIconsSrc = fs.readFileSync(staticIconsPath, 'utf8');
+  assert.ok(staticIconsSrc.startsWith('window.GiIcons = {') && staticIconsSrc.length > 10000);
+
+  const handler = createNativeStaticHandler({
+    routes: [
+      {
+        path: '/health',
+        handler: (_req, res) => {
+          const body = Buffer.from(JSON.stringify({ ok: true }));
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': body.length });
+          res.end(body);
+        }
+      }
+    ],
+    staticMounts: [
+      { prefix: '/shared', dir: path.join(__dirname) },
+      { prefix: '/', dir: path.join(__dirname, '..', 'public') }
+    ]
+  });
+
+  const srv = http.createServer(handler);
+  const wss = new NativeWebSocketShim.Server({ server: srv });
+  wss.on('connection', (ws) => {
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString());
+      ws.send(JSON.stringify({ echo: msg.text, len: msg.text.length }));
+    });
+  });
+
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const port = srv.address().port;
+
+  try {
+    // 1. Health JSON route
+    const healthRes = await fetch(`http://127.0.0.1:${port}/health`);
+    assert.equal(healthRes.status, 200);
+    assert.deepEqual(await healthRes.json(), { ok: true });
+
+    // 2. Index HTML + shared JS static files
+    const idxRes = await fetch(`http://127.0.0.1:${port}/`);
+    assert.equal(idxRes.status, 200);
+    assert.ok((idxRes.headers.get('content-type') || '').includes('text/html'));
+
+    const clRes = await fetch(`http://127.0.0.1:${port}/shared/changelog.js`);
+    assert.equal(clRes.status, 200);
+    assert.ok((clRes.headers.get('content-type') || '').includes('javascript'));
+
+    // 3. Path traversal must be blocked (403 or 404, never 200)
+    const travRes = await fetch(`http://127.0.0.1:${port}/shared/%2e%2e/package.json`);
+    assert.ok(travRes.status === 403 || travRes.status === 404, `Expected 403/404 for traversal, got ${travRes.status}`);
+
+    // 4. Real WebSocket client round-trip (small + >126B + >70KB payload)
+    const client = new WebSocketClient(`ws://127.0.0.1:${port}`);
+    await new Promise((resolve, reject) => {
+      client.once('open', resolve);
+      client.once('error', reject);
+    });
+
+    const sendAndWait = (text) => new Promise((resolve, reject) => {
+      client.once('message', (data) => resolve(JSON.parse(data.toString())));
+      client.once('error', reject);
+      client.send(JSON.stringify({ text }));
+    });
+
+    const r1 = await sendAndWait('hello-cloud-run');
+    assert.equal(r1.echo, 'hello-cloud-run');
+
+    const med = 'A'.repeat(500);
+    const r2 = await sendAndWait(med);
+    assert.equal(r2.len, 500);
+
+    const big = 'B'.repeat(72000);
+    const r3 = await sendAndWait(big);
+    assert.equal(r3.len, 72000);
+
+    client.close();
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+});
+
+
 
 
 

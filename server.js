@@ -1,8 +1,22 @@
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
-const express = require('express');
-const WebSocket = require('ws');
+const { createNativeStaticHandler, NativeWebSocketShim } = require('./shared/nativeServerFallback');
+
+let express = null;
+try {
+  express = require('express');
+} catch {
+  console.warn('[Server] express package unavailable; using built-in Node.js HTTP static server fallback.');
+}
+
+let WebSocket = null;
+try {
+  WebSocket = require('ws');
+} catch {
+  console.warn('[Server] ws package unavailable; using built-in RFC 6455 WebSocket fallback.');
+  WebSocket = NativeWebSocketShim;
+}
 
 function loadGiIconsPkg() {
   try {
@@ -144,6 +158,17 @@ function buildGiIconBundleJs() {
   for (const name of names) {
     const data = extractGiSvgData(GiIconsPkg[name]);
     if (data) bundle[name] = data;
+  }
+  // 若部署環境未安裝 react-icons/gi，自動載入預先產生的靜態圖示包確保全部 480 件裝備圖示完整顯示
+  if (Object.keys(bundle).length < 5) {
+    const staticBundlePath = path.join(__dirname, 'shared', 'giIconBundle.static.js');
+    try {
+      if (fs.existsSync(staticBundlePath)) {
+        return fs.readFileSync(staticBundlePath, 'utf8');
+      }
+    } catch (err) {
+      console.warn('[GiIcons] Failed to read static icon bundle:', err.message);
+    }
   }
   if (!bundle[FALLBACK_GI_ICON]) {
     bundle[FALLBACK_GI_ICON] = {
@@ -2500,18 +2525,55 @@ function tickRoom(room) {
   room.pendingCombatLogs = [];
 }
 
-const app = express();
-app.get('/shared/giIconBundle.js', (_req, res) => {
-  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
-  res.send(GI_ICON_BUNDLE_JS);
-});
-app.use(express.static(path.join(__dirname, 'public')));
-app.use('/shared', express.static(path.join(__dirname, 'shared')));
-app.use('/src/assets', express.static(path.join(__dirname, 'src', 'assets')));
-app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
+let requestHandler;
+if (express) {
+  const app = express();
+  app.get('/shared/giIconBundle.js', (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(GI_ICON_BUNDLE_JS);
+  });
+  app.use(express.static(path.join(__dirname, 'public')));
+  app.use('/shared', express.static(path.join(__dirname, 'shared')));
+  app.use('/src/assets', express.static(path.join(__dirname, 'src', 'assets')));
+  app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
+  requestHandler = app;
+} else {
+  requestHandler = createNativeStaticHandler({
+    routes: [
+      {
+        path: '/shared/giIconBundle.js',
+        handler: (_req, res) => {
+          const buf = Buffer.from(GI_ICON_BUNDLE_JS, 'utf8');
+          res.writeHead(200, {
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+            'Content-Length': buf.length
+          });
+          res.end(buf);
+        }
+      },
+      {
+        path: '/health',
+        handler: (_req, res) => {
+          const buf = Buffer.from(JSON.stringify({ ok: true, rooms: rooms.size }), 'utf8');
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Length': buf.length
+          });
+          res.end(buf);
+        }
+      }
+    ],
+    staticMounts: [
+      { prefix: '/shared', dir: path.join(__dirname, 'shared') },
+      { prefix: '/src/assets', dir: path.join(__dirname, 'src', 'assets') },
+      { prefix: '/', dir: path.join(__dirname, 'public') }
+    ]
+  });
+}
 
-const server = http.createServer(app);
+const server = http.createServer(requestHandler);
 const wss = new WebSocket.Server({ server });
 
 wss.on('connection', (ws) => {
@@ -3125,6 +3187,6 @@ setInterval(() => {
   for (const room of rooms.values()) tickRoom(room);
 }, 1000 / TICK_RATE);
 
-server.listen(PORT, () => {
-  console.log(`Backpack Co-op Boss server listening on port ${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Backpack Co-op Boss server listening on port ${PORT} (${express ? 'express' : 'native-http'} + ${WebSocket === NativeWebSocketShim ? 'native-ws' : 'ws'})`);
 });
