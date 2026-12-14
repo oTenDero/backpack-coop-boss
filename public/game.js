@@ -1418,7 +1418,12 @@
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}`);
 
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'join', name, room }));
+    ws.onopen = () => ws.send(JSON.stringify({
+      type: 'join',
+      name,
+      room,
+      token: window.__PORTAL_SESSION_TOKEN__ || ''
+    }));
 
     ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data);

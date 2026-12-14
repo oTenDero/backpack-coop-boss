@@ -46,18 +46,19 @@ function createNativeStaticHandler({ routes = [], staticMounts = [] } = {}) {
       return;
     }
 
+    // 1. Custom exact routes (supports GET, POST, etc.)
+    for (const route of routes) {
+      const routeMethod = (route.method || 'GET').toUpperCase();
+      if (route.path === pathname && (routeMethod === method || (routeMethod === 'GET' && method === 'HEAD'))) {
+        route.handler(req, res);
+        return;
+      }
+    }
+
     if (method !== 'GET' && method !== 'HEAD') {
       res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Method Not Allowed');
       return;
-    }
-
-    // 1. Custom exact routes
-    for (const route of routes) {
-      if (route.path === pathname) {
-        route.handler(req, res);
-        return;
-      }
     }
 
     // 2. Mounted static directories (specific prefixes first, '/' last)
@@ -72,6 +73,12 @@ function createNativeStaticHandler({ routes = [], staticMounts = [] } = {}) {
 
       if (!relPath && mount.prefix === '/') {
         relPath = 'index.html';
+      }
+
+      if (relPath.endsWith('.test.js')) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not Found');
+        return;
       }
 
       const candidate = path.resolve(mount.root, relPath);

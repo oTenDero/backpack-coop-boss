@@ -2,6 +2,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { createNativeStaticHandler, NativeWebSocketShim } = require('./shared/nativeServerFallback');
+const AuthGate = require('./private/authGate');
 
 let express = null;
 try {
@@ -2525,23 +2526,128 @@ function tickRoom(room) {
   room.pendingCombatLogs = [];
 }
 
+const APP_SHELL_HTML = (() => {
+  try {
+    return fs.readFileSync(path.join(__dirname, 'private', 'app.html'), 'utf8');
+  } catch (err) {
+    console.error('[Server] Failed to load private/app.html:', err.message);
+    return '';
+  }
+})();
+
+const APP_SHELL_SCRIPTS = [
+  '/shared/gameRules.js',
+  '/shared/changelog.js',
+  '/shared/audioLimiter.js',
+  '/shared/touchGesture.js',
+  '/shared/chatStickers.js',
+  '/shared/giIconMapper.js',
+  '/shared/giIconBundle.js',
+  '/shared/items/berserkerItems.js',
+  '/shared/items/paladinItems.js',
+  '/shared/items/rangerItems.js',
+  '/shared/items/arcanistItems.js',
+  '/shared/items/alchemistItems.js',
+  '/shared/items/summonerItems.js',
+  '/shared/items/bloodmageItems.js',
+  '/shared/items/sharedItems.js',
+  '/shared/classesAndItems.js',
+  'animeAssets.js',
+  'itemSprites.js',
+  'fighterAnimator.js',
+  'game.js'
+];
+
+function sendJsonResponse(res, statusCode, payload, extraHeaders = {}) {
+  const buf = Buffer.from(JSON.stringify(payload), 'utf8');
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': buf.length,
+    ...extraHeaders
+  });
+  res.end(buf);
+}
+
+async function handleAuthVerify(req, res) {
+  const ip = AuthGate.getClientIp(req);
+  const rate = AuthGate.checkAuthRateLimit(ip);
+  if (!rate.allowed) {
+    sendJsonResponse(
+      res,
+      429,
+      { ok: false, error: `Too many authentication attempts. Try again in ${rate.retryAfterSec}s.` },
+      { 'Retry-After': String(rate.retryAfterSec) }
+    );
+    return;
+  }
+
+  let body;
+  try {
+    body = await AuthGate.readJsonBody(req, 4096);
+  } catch (err) {
+    const code = err && err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
+    sendJsonResponse(res, code, { ok: false, error: 'Malformed authentication request.' });
+    return;
+  }
+
+  const passcode = body && typeof body.passcode === 'string' ? body.passcode : '';
+  if (!AuthGate.verifyPasscode(passcode)) {
+    AuthGate.recordAuthFailure(ip);
+    sendJsonResponse(res, 401, {
+      ok: false,
+      error: 'Authentication failed. Please verify your workspace access key.'
+    });
+    return;
+  }
+
+  AuthGate.resetAuthFailure(ip);
+  const token = AuthGate.signSessionToken();
+  sendJsonResponse(res, 200, { ok: true, token });
+}
+
+function handleAppShell(req, res) {
+  const token = AuthGate.extractBearerToken(req);
+  if (!AuthGate.verifySessionToken(token)) {
+    sendJsonResponse(res, 401, { ok: false, error: 'Unauthorized workspace session.' });
+    return;
+  }
+  sendJsonResponse(res, 200, {
+    ok: true,
+    css: 'style.css',
+    html: APP_SHELL_HTML,
+    scripts: APP_SHELL_SCRIPTS
+  });
+}
+
 let requestHandler;
 if (express) {
   const app = express();
+  app.post('/api/auth/verify', (req, res) => { handleAuthVerify(req, res); });
+  app.get('/api/app-shell', (req, res) => { handleAppShell(req, res); });
   app.get('/shared/giIconBundle.js', (_req, res) => {
     res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(GI_ICON_BUNDLE_JS);
   });
   app.use(express.static(path.join(__dirname, 'public')));
-  app.use('/shared', express.static(path.join(__dirname, 'shared')));
+  app.use('/shared', (req, res, next) => {
+    if (req.path.endsWith('.test.js')) {
+      res.status(404).end('Not Found');
+      return;
+    }
+    next();
+  }, express.static(path.join(__dirname, 'shared')));
   app.use('/src/assets', express.static(path.join(__dirname, 'src', 'assets')));
   app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
   requestHandler = app;
 } else {
   requestHandler = createNativeStaticHandler({
     routes: [
+      { method: 'POST', path: '/api/auth/verify', handler: (req, res) => { handleAuthVerify(req, res); } },
+      { method: 'GET', path: '/api/app-shell', handler: (req, res) => { handleAppShell(req, res); } },
       {
+        method: 'GET',
         path: '/shared/giIconBundle.js',
         handler: (_req, res) => {
           const buf = Buffer.from(GI_ICON_BUNDLE_JS, 'utf8');
@@ -2554,6 +2660,7 @@ if (express) {
         }
       },
       {
+        method: 'GET',
         path: '/health',
         handler: (_req, res) => {
           const buf = Buffer.from(JSON.stringify({ ok: true, rooms: rooms.size }), 'utf8');
@@ -2579,6 +2686,7 @@ const wss = new WebSocket.Server({ server });
 wss.on('connection', (ws) => {
   let currentRoom = null;
   let currentPlayer = null;
+  let wsAuthenticated = false;
 
   const sendError = (message) => {
     if (ws.readyState === WebSocket.OPEN) {
@@ -2595,6 +2703,12 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'join') {
+      const token = typeof msg.token === 'string' ? msg.token : '';
+      if (!AuthGate.verifySessionToken(token)) {
+        sendError('Session unauthorized or expired. Please reload and sign in with your access key.');
+        return;
+      }
+      wsAuthenticated = true;
       const nickname = String(msg.name || '').trim().slice(0, 16) || 'User';
       const roomCode = String(msg.room || '').trim().toUpperCase().slice(0, 12) || 'TEST01';
 
@@ -2653,7 +2767,7 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    if (!currentRoom || !currentPlayer) return;
+    if (!wsAuthenticated || !currentRoom || !currentPlayer) return;
 
     if (msg.type === 'select_class') {
       if (CLASSES[msg.classId]) {

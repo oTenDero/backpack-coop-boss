@@ -1102,6 +1102,53 @@ test('Zero-dependency Cloud Run fallback: Native HTTP static server, path traver
   }
 });
 
+test('Server-side Enterprise Access Gate: HMAC session tokens, env override, rate limiting & zero frontend exposure', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const AuthGate = require('../private/authGate');
+
+  // 1. Rejects empty, non-string, and invalid passcodes
+  assert.equal(AuthGate.verifyPasscode(''), false);
+  assert.equal(AuthGate.verifyPasscode(null), false);
+  assert.equal(AuthGate.verifyPasscode('wrongpass'), false);
+
+  // 2. Environment variable ACCESS_PASSCODE overrides default when set
+  const prevEnv = process.env.ACCESS_PASSCODE;
+  try {
+    process.env.ACCESS_PASSCODE = 'custom-secret-key';
+    assert.equal(AuthGate.verifyPasscode('wrong-key'), false);
+    assert.equal(AuthGate.verifyPasscode('custom-secret-key'), true);
+  } finally {
+    if (prevEnv === undefined) delete process.env.ACCESS_PASSCODE;
+    else process.env.ACCESS_PASSCODE = prevEnv;
+  }
+
+  // 3. HMAC-SHA256 session tokens validate properly and reject tampering/expiry
+  const now = Date.now();
+  const token = AuthGate.signSessionToken(now);
+  assert.equal(AuthGate.verifySessionToken(token, now + 1000), true);
+  assert.equal(AuthGate.verifySessionToken(token + 'x', now + 1000), false);
+  assert.equal(AuthGate.verifySessionToken(token, now + 13 * 60 * 60 * 1000), false, 'expired token must be rejected');
+
+  // 4. Per-IP brute-force rate limiting locks out after repeated failures and resets on success
+  const testIp = '203.0.113.99';
+  AuthGate.resetAuthFailure(testIp);
+  for (let i = 0; i < 12; i++) AuthGate.recordAuthFailure(testIp, now);
+  assert.equal(AuthGate.checkAuthRateLimit(testIp, now + 1000).allowed, false);
+  AuthGate.resetAuthFailure(testIp);
+  assert.equal(AuthGate.checkAuthRateLimit(testIp, now + 1000).allowed, true);
+
+  // 5. Public portal files must NEVER contain game markup, anime assets, or browser storage tokens
+  const portalHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const portalJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'portal.js'), 'utf8');
+  const combinedPortal = (portalHtml + '\n' + portalJs).toLowerCase();
+  assert.ok(!combinedPortal.includes('anime_login_banner'), 'Anime banner must NOT be present in initial portal HTML');
+  assert.ok(!combinedPortal.includes('game.js'), 'game.js must NOT be referenced in initial portal HTML');
+  assert.ok(!combinedPortal.includes('localstorage'), 'Session token must NOT be stored in localStorage');
+  assert.ok(!combinedPortal.includes('sessionstorage'), 'Session token must NOT be stored in sessionStorage');
+});
+
+
 
 
 

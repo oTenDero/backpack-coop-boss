@@ -1,664 +1,104 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VB.NET 效能優化與演算法測試 — Runtime Benchmark Lab</title>
-  <meta name="description" content="VB.NET 多執行緒佇列與資料結構效能基準測試平台（Console &amp; Visual Monitor）。" />
+  <title>VB.NET Runtime Benchmark Portal — Sign In</title>
+  <meta name="description" content="Internal VB.NET runtime profiling, multi-threaded queue diagnostics, and memory allocation benchmark workspace." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231e293b'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-size='14' font-weight='bold' fill='%2338bdf8'%3E%26lt;/%26gt;%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="portal.css" />
 </head>
-<body>
-  <!-- 1. 登入畫面（標題與文案維持低調程式測試風格） -->
-  <div id="login-overlay" class="overlay">
-    <div class="lobby-card login-anime-card">
-      <div class="login-hero-wrap">
-        <img id="login-hero-banner" class="login-hero-banner" src="/src/assets/images/anime_login_banner_1796867196751.jpg" alt="Runtime Preview" referrerpolicy="no-referrer" />
-        <div class="hero-ambient-particles" aria-hidden="true">
-          <span class="hero-p hp-1">♪</span>
-          <span class="hero-p hp-2">✦</span>
-          <span class="hero-p hp-3">♦</span>
-          <span class="hero-p hp-4">♫</span>
-          <span class="hero-p hp-5">✦</span>
-          <span class="hero-p hp-6">♥</span>
-        </div>
-        <div class="login-hero-scrim"></div>
+<body class="portal-locked">
+  <!-- Initial Enterprise English Sign-In Gate (Server-Side Verified) -->
+  <div id="portal-gate" class="portal-shell">
+    <header class="portal-topbar">
+      <div class="portal-brand">
+        <span class="portal-logo" aria-hidden="true">&lt;/&gt;</span>
+        <span class="portal-brand-name">VB.NET Runtime Benchmark Lab</span>
+        <span class="portal-env-tag">Internal Portal</span>
       </div>
-      <div class="login-form-body">
-        <h1>VB.NET 效能測試沙盒</h1>
-        <p class="subtitle">即時同步佇列與矩陣演算法測試（v2.7 · 按 <kbd>F2</kbd> 可瞬切工作偽裝）</p>
-        <div class="form-group">
-          <label for="input-name">開發者代號</label>
-          <input id="input-name" type="text" maxlength="16" placeholder="輸入名稱（例如：Dev01）" />
-        </div>
-        <div class="form-group">
-          <label for="input-room">測試群組代碼</label>
-          <input id="input-room" type="text" maxlength="12" value="TEST01" placeholder="輸入相同代碼即可連線" />
-        </div>
-        <button id="btn-join" class="btn-primary">連線測試環境</button>
-        <div class="login-util-row">
-          <button id="btn-open-compendium-login" type="button" class="btn-secondary">📖 項目圖鑑 (480)</button>
-          <button id="btn-open-changelog-login" type="button" class="btn-secondary" data-open-changelog>📋 改版紀錄</button>
-          <button id="btn-work-mode-login" type="button" class="btn-secondary btn-work-stealth" data-toggle-work-mode title="一鍵切換成 VB.NET 程式碼工作偽裝介面 (F2)">💻 工作偽裝</button>
-        </div>
-        <p id="lobby-error" class="error-text"></p>
+      <div class="portal-top-meta">
+        <span>.NET 8.0 LTS</span>
+        <span class="portal-sep">·</span>
+        <span>Build 8.4.210</span>
+        <span class="portal-sep">·</span>
+        <span class="portal-tls">TLS 1.3</span>
       </div>
-    </div>
-  </div>
+    </header>
 
-  <!-- 2. 房間等待、選關卡與選職業大廳（已移除重複的頂部夥伴選單，戰鬥中可隨時於棋盤左側切換） -->
-  <div id="room-lobby" class="room-lobby hidden">
-    <div class="room-lobby-card">
-      <div class="room-lobby-header">
-        <div>
-          <h2>VB.NET 測試群組 — 代碼：<span id="lobby-room-code" class="highlight">TEST01</span></h2>
-          <p class="subtitle" style="margin:4px 0 0;">7 大模組配置各 60 項＋60 項通用（共 480 項），支援即時陣列模擬與 [團隊連攜]。</p>
-        </div>
-        <div class="lobby-header-actions">
-          <button id="btn-work-mode-lobby" type="button" class="btn-secondary btn-work-stealth" data-toggle-work-mode title="一鍵切換成 VB.NET 程式碼編輯器偽裝介面 (F2)">💻 工作偽裝 (F2)</button>
-          <button id="btn-open-changelog-lobby" type="button" class="btn-secondary" data-open-changelog title="查看歷次改版異動紀錄">📋 改版紀錄</button>
-          <button id="btn-open-compendium-lobby" type="button" class="btn-compendium">📖 圖鑑 (480)</button>
-          <button id="btn-start-game" class="btn-primary" style="width:auto;padding:12px 28px;">開始測試</button>
-        </div>
-      </div>
-
-      <div class="lobby-section">
-        <h3>已連線成員（<span id="lobby-player-count">0</span> / 8）</h3>
-        <div id="lobby-players-list" class="lobby-players-grid"></div>
-      </div>
-
-      <div class="lobby-section">
-        <h3>選擇挑戰關卡（8 大頭目逐關變強，第 9 關起進入無盡循環・每關比前一關強 +10%）</h3>
-        <div id="stage-select-grid" class="stage-select-grid"></div>
-      </div>
-
-      <div class="lobby-section">
-        <h3>選擇職業配置（點擊查看 60 件專屬項目與 [團隊連攜]）</h3>
-        <div id="class-select-grid" class="class-select-grid"></div>
-      </div>
-
-      <div class="controls-hint">
-        <strong>攻防與流派規則：</strong>護盾無上限，最多抵擋 85% 傷害（15% 必扣本體 HP，凸顯回血與血量上限價值）｜Boss 第 3 階段起時間加速狂暴｜<kbd>Space</kbd> 暫停｜<kbd>R</kbd> / <kbd>右鍵</kbd> 旋轉
-      </div>
-    </div>
-  </div>
-
-  <!-- 3. 主戰鬥畫面（包覆於全螢幕震動容器內） -->
-  <div id="screen-shake-root">
-    <div id="game-container" class="hidden">
-      <!-- 1. 頂部戰鬥焦點列：Boss 資訊｜混沌星塵與即時戰術｜全隊狀態 -->
-      <header class="top-hud">
-        <!-- Boss 資訊與負面狀態欄 -->
-        <div class="hud-box boss-box" id="boss-hud-box">
-          <div class="boss-main-flex">
-            <canvas id="boss-portrait" class="boss-portrait" width="84" height="84"></canvas>
-            <div class="boss-info-col">
-              <div class="hud-title">
-                <span><span class="stage-tag" id="boss-stage-tag">第1關</span> <span id="boss-name">熔岩鍛造巨像</span></span>
-                <span class="badge phase-badge" id="boss-phase">階段 1</span>
-              </div>
-              <div class="bar-wrap hp-bar-wrap">
-                <div id="boss-hp-ghost" class="bar-fill boss-hp-ghost"></div>
-                <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
-                <div id="boss-phase-shield-fill" class="bar-fill boss-phase-shield-fill" style="width:0%"></div>
-                <span id="boss-hp-text" class="bar-text">6500 / 6500</span>
-              </div>
-              <div class="boss-atk-row">
-                <span>攻: <strong id="boss-atk-dmg">24</strong></span>
-                <div class="mini-bar-wrap"><div id="boss-atk-fill" class="bar-fill atk-fill"></div></div>
-                <span class="cleanse-tag" id="boss-cleanse-timer">✨淨化: 20.0s</span>
-              </div>
-              <!-- Boss 身上的負面狀態堆疊顯示 -->
-              <div id="boss-debuffs-row" class="status-badges-row"></div>
-            </div>
+    <main class="portal-main">
+      <section class="portal-card" aria-labelledby="portal-heading">
+        <div class="portal-card-head">
+          <div class="portal-icon-box" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
           </div>
-
-          <div id="boss-charge-box" class="boss-charge-box hidden">
-            <div class="charge-header">
-              <span id="boss-charge-label" class="charge-alert-label">⚠️ 終極大招蓄力中！</span>
-              <span id="boss-charge-progress" class="charge-progress-num">0 / 140</span>
-            </div>
-            <div class="mini-bar-wrap charge-bar-wrap"><div id="boss-charge-fill" class="bar-fill charge-fill"></div></div>
+          <div>
+            <h1 id="portal-heading">Workspace Sign In</h1>
+            <p class="portal-subtitle">Authenticate with your assigned access key to open the diagnostic profiler.</p>
           </div>
         </div>
 
-        <!-- 中央高頻戰術控制：團隊混沌星塵＋全隊戰術指令＋暫停／下一關 -->
-        <div class="hud-box combat-center-box">
-          <!-- 團隊共用資源【混沌星塵】共享條（初始 3 / 上限 10） -->
-          <div id="chaos-dust-panel" class="chaos-dust-panel" title="擊破 Boss 階段護盾／蓄力護盾、或觸發 [團隊連攜] 時全隊 +1 星塵">
-            <div class="chaos-dust-top">
-              <span class="chaos-dust-title">✨ 團隊混沌星塵</span>
-              <strong id="chaos-dust-count" class="chaos-dust-count">3 / 10</strong>
-              <button id="btn-chaos-roulette" type="button" class="btn-chaos-roulette" title="消耗 2 顆團隊混沌星塵，對棋盤上 1 件隨機道具觸發混沌突變（保留原圖，隨機重骰詞條）">
-                🌀 命運大輪盤 (2星塵)
-              </button>
-            </div>
-            <div id="chaos-dust-pips" class="chaos-dust-pips" aria-label="團隊混沌星塵計量條"></div>
+        <form id="portal-login-form" class="portal-form" autocomplete="off" novalidate>
+          <div class="portal-field">
+            <label for="portal-engineer-id">Engineer ID <span class="portal-opt">(optional)</span></label>
+            <input
+              id="portal-engineer-id"
+              name="engineerId"
+              type="text"
+              maxlength="32"
+              placeholder="e.g. dev.ops@internal.local"
+              autocomplete="username"
+            />
           </div>
 
-          <div class="tactics-row">
-            <div id="dps-players-strip" class="dps-players-strip" aria-label="各玩家即時 DPS">
-              <span class="dps-empty-hint">📊 等待玩家輸出…</span>
+          <div class="portal-field">
+            <div class="portal-label-row">
+              <label for="portal-access-key">Workspace Access Key</label>
+              <button id="portal-toggle-vis" type="button" class="portal-vis-btn" aria-label="Show access key">Show</button>
             </div>
-            <div class="combat-quick-actions">
-              <button id="btn-work-mode-hud" type="button" class="btn-work-stealth-hud" data-toggle-work-mode title="一鍵瞬切為 VB.NET 程式碼文字戰鬥偽裝模式（快速鍵 F2 或 Shift+W）">💻 偽裝 (F2)</button>
-              <button id="btn-toggle-combat-log" type="button" class="btn-combat-log" title="展開／收合戰鬥文字紀錄（滑鼠懸停可查看完整傷害公式）">📜 戰報</button>
-              <button id="btn-next-stage" class="btn-next-stage hidden">🔥 下一關</button>
-              <button id="btn-pause" class="btn-pause">⏸️ 暫停</button>
-            </div>
+            <input
+              id="portal-access-key"
+              name="passcode"
+              type="password"
+              maxlength="128"
+              placeholder="Enter access key"
+              autocomplete="current-password"
+              required
+              autofocus
+            />
           </div>
+
+          <div id="portal-error" class="portal-error hidden" role="alert" aria-live="assertive"></div>
+
+          <button id="portal-submit-btn" type="submit" class="portal-submit-btn">
+            Sign In to Benchmark Workspace
+          </button>
+        </form>
+
+        <div class="portal-card-footer">
+          <div class="portal-meta-line">
+            <span>Session Policy: In-Memory Token (12h)</span>
+            <span>Access: Authorized Engineering Only</span>
+          </div>
+          <p class="portal-disclaimer">
+            This environment is monitored for runtime performance diagnostics and internal VB.NET workload validation. Unauthorized access attempts are rate-limited.
+          </p>
         </div>
-
-        <!-- 全隊狀態與正面 BUFF 堆疊 -->
-        <div class="hud-box team-box" id="team-hud-box">
-          <div class="hud-title">
-            <span>🛡️ 全隊狀態</span>
-            <span class="shield-badge" title="護盾無上限，最多抵擋 85% 傷害（15% 穿盾扣血）">護盾: <strong id="team-shield">0</strong></span>
-          </div>
-          <div id="team-mechanics-row" class="team-mechanics-row hidden"></div>
-          <div class="bar-wrap hp-bar-wrap" id="team-hp-bar-wrap">
-            <div id="team-hp-ghost" class="bar-fill team-hp-ghost"></div>
-            <div id="team-hp-fill" class="bar-fill team-hp-fill"></div>
-            <span id="team-hp-text" class="bar-text">HP 320 / 320</span>
-          </div>
-          <div class="bar-wrap stamina-bar-wrap" id="team-stamina-bar-wrap">
-            <div id="team-stamina-fill" class="bar-fill stamina-fill"></div>
-            <span id="team-stamina-text" class="bar-text">體力 60 / 80 (+3.6/s)</span>
-          </div>
-          <!-- 主力武器負荷與體力收支監控 -->
-          <div id="team-stamina-load" class="stamina-load-row">
-            <span id="weapon-load-label" class="weapon-load-tag">主力武器 0 / 3</span>
-            <span id="stamina-balance-label" class="stamina-balance-text">耗 0.0/s ｜ 回 3.6/s</span>
-          </div>
-          <!-- 團隊身上的正面 BUFF 堆疊顯示 -->
-          <div id="team-buffs-row" class="status-badges-row"></div>
-        </div>
-      </header>
-
-      <!-- 2. 主戰焦點區：緊貼 Boss 下方的 14x10 背包格子與即時戰況數據 -->
-      <main class="board-section">
-        <div class="board-header">
-          <div class="board-live-metrics">
-            <span class="board-title-label">🎒 14×10 主戰背包</span>
-            <span class="metric-chip"><span class="muted">DPS</span> <strong id="m-dps" style="color:#fb923c;">0.0</strong></span>
-            <span class="metric-chip"><span class="muted">回血/s</span> <strong id="m-hps" style="color:#4ade80;">0.0</strong></span>
-            <span class="metric-chip"><span class="muted">護盾/s</span> <strong id="m-sps" style="color:#60a5fa;">0.0</strong></span>
-            <span class="metric-chip"><span class="muted">總傷</span> <strong id="m-total-dmg">0</strong></span>
-          </div>
-          <div class="board-right-meta">
-            <span id="toast-msg" class="toast-msg"></span>
-            <span class="board-ctrl-hint">外框＝玩家色 · 格角徽章＝品質 · 右鍵/L鎖定防突變 · 拖曳按R旋轉</span>
-          </div>
-        </div>
-        <div id="summon-fleet-strip" class="summon-fleet-strip hidden" aria-label="召靈師召喚編隊（上限 6 隻，滿編合體升階）"></div>
-        <div class="board-stage-row">
-          <!-- 左側統合「主戰＋戰術指引」動態舞台：直接停駐於 14×10 棋盤正左側留白處 -->
-          <aside id="main-fighter-dock" class="main-fighter-dock" data-fighter="miku" data-action="idle" data-mood="happy" aria-label="統合主戰角色與戰術指引">
-            <div class="main-fighter-head">
-              <div class="main-fighter-title-row">
-                <span class="mf-kicker">⚔️ 主戰</span>
-                <strong id="main-fighter-name" class="mf-name">初音・蒼音歌姬</strong>
-              </div>
-              <button id="btn-toggle-main-fighter" type="button" class="bg-collapse-btn" title="收合／展開主戰舞台" aria-label="收合主戰舞台">−</button>
-            </div>
-            <div class="main-fighter-switchers" role="group" aria-label="切換主戰角色">
-              <button type="button" class="mf-switch-btn active" data-fighter-select="miku">初音</button>
-              <button type="button" class="mf-switch-btn" data-fighter-select="yumeko">夢子</button>
-              <button type="button" class="mf-switch-btn" data-fighter-select="remilia">蕾米</button>
-              <button type="button" class="mf-switch-btn" data-fighter-select="flandre">芙蘭</button>
-              <button type="button" class="mf-switch-btn" data-fighter-select="reimu">靈夢</button>
-            </div>
-            <div class="main-fighter-body">
-              <div id="main-fighter-stage" class="main-fighter-stage" role="button" tabindex="0" title="點擊與主戰角色互動演出">
-                <canvas id="main-fighter-canvas" class="mf-anim-canvas" width="240" height="224" aria-label="主戰角色動態動畫"></canvas>
-                <div class="mf-portrait-badge" title="原畫立繪頭像">
-                  <img id="main-fighter-img" class="mf-portrait-thumb" src="/src/assets/images/fighter_miku_1796908484599.jpg" alt="主戰角色：初音" referrerpolicy="no-referrer" />
-                </div>
-                <div id="main-fighter-speech" class="mf-speech hidden" aria-live="polite">蒼音連奏♪</div>
-                <div class="mf-stage-scrim" aria-hidden="true"></div>
-                <div class="mf-stage-caption">
-                  <span id="main-fighter-role" class="mf-role-text">音律連奏主戰</span>
-                  <span id="main-fighter-state-label" class="mf-state-text">待機蓄勢</span>
-                </div>
-              </div>
-              <!-- 統合原戰術指引氣泡 -->
-              <div class="mf-tip-box">
-                <div class="mf-tip-head">
-                  <span id="battle-guide-tag" class="battle-guide-tag">🎵 音律應援</span>
-                  <button id="btn-guide-next-tip" type="button" class="mf-tip-next-btn" title="切換下一則戰術指引">💬 換則</button>
-                </div>
-                <p id="battle-guide-text" class="mf-tip-text"></p>
-              </div>
-              <div class="main-fighter-actions">
-                <button id="btn-fighter-demo-action" type="button" class="bg-act-btn">⚡ 動作演出</button>
-                <button id="btn-fighter-view-items" type="button" class="bg-act-btn accent">✨ 主題裝備</button>
-              </div>
-            </div>
-          </aside>
-
-          <!-- 中央 14×10 主戰背包棋盤 -->
-          <div class="board-center-col">
-            <div class="canvas-wrapper">
-              <canvas id="board-canvas"></canvas>
-              <div id="board-sticker-layer" class="board-sticker-layer" aria-hidden="true"></div>
-              <div id="board-quick-bar" class="board-quick-bar hidden" role="toolbar" aria-label="裝備快速保護鎖"></div>
-              <div id="pause-badge" class="pause-badge hidden">⏸️ 戰鬥已暫停 — 可自由購買商店、擺放與調整背包陣型（Space 繼續）</div>
-            </div>
-          </div>
-        </div>
-      </main>
-
-      <!-- 3. 裝備操作區：個人暫存區緊貼主戰格子，個人商店內嵌醒目個人金幣 -->
-      <section class="bottom-panel">
-        <!-- 個人暫存區（優先緊鄰棋盤，方便快速拔出與拖入） -->
-        <section class="panel-card stash-panel" id="stash-dropzone">
-          <div class="panel-header">
-            <h3>📦 個人暫存區 <span class="panel-sub-hint">拖入背包 / 拖回拔出 / 點賣出</span></h3>
-            <span id="stash-count" class="muted">0 / 12</span>
-          </div>
-          <div id="stash-list" class="item-slots stash-slots"></div>
-        </section>
-
-        <!-- 個人商店（內嵌醒目個人金幣餘額，買牌與刷新一目了然） -->
-        <section class="panel-card shop-panel">
-          <div class="panel-header shop-panel-header">
-            <div class="shop-title-group">
-              <h3>🛒 個人商店（<span id="my-class-badge">-</span>）</h3>
-              <span class="shop-gold-pill" title="每位玩家獨立個人金幣，買牌、刷新與賣出皆互不干涉">
-                個人💰 <strong id="hud-gold">30</strong>
-              </span>
-              <div id="shop-rarity-odds" class="shop-rarity-odds" aria-live="polite" title="商店品質機率固定，可花金幣升級商店（Lv.0→Lv.10 最終 10/40/30/20%）">
-                <span class="odds-prefix">商店 Lv.0/10</span>
-                <span class="odds-item rarity-common">普通 50%</span>
-                <span class="odds-sep">|</span>
-                <span class="odds-item rarity-rare">稀有 35%</span>
-                <span class="odds-sep">|</span>
-                <span class="odds-item rarity-epic">史詩 10%</span>
-                <span class="odds-sep">|</span>
-                <span class="odds-item rarity-legendary">傳說 5%</span>
-              </div>
-            </div>
-            <div class="shop-action-group">
-              <span id="shop-auto-refresh-tag" class="shop-auto-refresh-tag" title="商店每 15 秒免費自動刷新一次">⏱️ 15s 免費刷新</span>
-              <button id="btn-shop-upgrade" type="button" class="btn-shop-upgrade" title="升級個人商店品質機率（最多 Lv.10，最終 普通10% / 稀有40% / 史詩30% / 傳說20%）">⬆️ 升商店 Lv.0/10 (8💰)</button>
-              <button id="btn-hp-upgrade" type="button" class="btn-hp-upgrade" title="消耗個人金幣強化體質：全隊血量上限 +50 並立即回復 +50 HP（抗住 Boss 高傷必備）">❤️ 血量上限 +50 (10💰)</button>
-              <button id="btn-gold-upgrade" type="button" class="btn-upgrade" title="滿版後消耗個人金幣純強化個人裝備效能（無冷卻加速防卡頓），並為全隊補 +10 護盾">⚒️ 淬鍊 Lv.0 (12💰)</button>
-              <button id="btn-refresh" class="btn-gold">刷新 (2💰)</button>
-            </div>
-          </div>
-          <div id="shop-list" class="item-slots"></div>
-        </section>
       </section>
+    </main>
 
-      <!-- 4. 底部低頻系統資訊列（房間、時間、隊友與音效／圖鑑／改版紀錄／偽裝／大廳／重開） -->
-      <footer class="utility-footer-bar">
-        <div class="utility-meta-group">
-          <span>群組 <strong id="hud-room-code">-</strong></span>
-          <span class="utility-sep">·</span>
-          <span>時間 <strong id="hud-time">0.0s</strong></span>
-          <div class="players-row utility-players-row" id="hud-players"></div>
-        </div>
-        <div class="room-actions utility-actions">
-          <label class="vfx-select-wrap" title="調整瀏覽器特效強度，滿版時可降載維持流暢">
-            <span>✨ 特效</span>
-            <select id="vfx-level-select" class="vfx-select" aria-label="特效強度選擇">
-              <option value="100">全開 100%</option>
-              <option value="70">70%</option>
-              <option value="50">50%</option>
-              <option value="30">30%</option>
-              <option value="0">0% 極速</option>
-            </select>
-          </label>
-          <button id="btn-open-changelog-hud" type="button" class="btn-secondary" data-open-changelog title="查看歷次改版紀錄（由新到舊）">📋 改版</button>
-          <button id="btn-switch-class" type="button" class="btn-secondary" title="隨時選擇或更換你的個人職業（僅刷新自己的商店，不影響隊友戰鬥）">🎭 職業</button>
-          <button id="btn-open-compendium-hud" type="button" class="btn-secondary btn-compendium-mini" title="開啟 480 件道具圖鑑">📖 圖鑑</button>
-          <button id="btn-mute" class="btn-secondary btn-mute" title="切換戰鬥音效（內建防爆音限流混音）">🔊 音效</button>
-          <button id="btn-back-lobby" class="btn-secondary" title="僅自己離開此房間，不會重開或打斷隊友的戰鬥">🚪 離開</button>
-          <button id="btn-restart" class="btn-secondary">重開</button>
-        </div>
-      </footer>
-    </div>
+    <footer class="portal-footer">
+      <span>© 2026 Internal Engineering Tooling · RuntimeDiagnosticsSvc</span>
+      <span>Node.js Server-Verified Gateway</span>
+    </footer>
   </div>
 
-  <!-- 全螢幕受擊紅光閃爍層 -->
-  <div id="hit-flash-overlay" class="hit-flash-overlay" aria-hidden="true"></div>
+  <!-- Authenticated Application Mount Point (Empty until server verifies access key) -->
+  <div id="app-root"></div>
 
-  <!-- 瀕死低血量動態血絲暗角濾鏡層 (HP < 30%) -->
-  <div id="low-hp-vignette" class="low-hp-vignette" data-active="false" data-severity="0" aria-hidden="true">
-    <div id="low-hp-vignette-glow" class="low-hp-vignette-glow"></div>
-    <svg id="low-hp-veins" class="low-hp-veins" viewBox="0 0 1440 900" preserveAspectRatio="none">
-      <defs>
-        <filter id="vein-blur" x="-10%" y="-10%" width="120%" height="120%">
-          <feGaussianBlur stdDeviation="1.4" />
-        </filter>
-      </defs>
-      <!-- 四角與四邊暗紅微血管脈絡，中央保持 100% 清澈 -->
-      <g stroke="#7f1d1d" fill="none" stroke-linecap="round" filter="url(#vein-blur)">
-        <!-- 左上角脈絡 -->
-        <path d="M0,0 C46,32 74,78 128,110 M52,42 C96,46 138,32 188,52 M36,68 C48,118 28,158 64,210 M88,78 C118,96 146,128 178,136" stroke-width="4.2" opacity="0.9" />
-        <path d="M0,124 C42,134 78,158 106,192 M162,0 C172,42 198,64 246,72 M112,92 C142,84 166,102 198,96" stroke-width="2.2" opacity="0.78" />
-        <!-- 右上角脈絡 -->
-        <path d="M1440,0 C1392,36 1358,74 1304,114 M1382,44 C1336,48 1296,34 1244,56 M1402,72 C1386,122 1408,168 1368,218 M1344,82 C1314,104 1284,126 1254,142" stroke-width="4.2" opacity="0.9" />
-        <path d="M1440,132 C1396,142 1364,166 1334,198 M1276,0 C1266,44 1236,66 1188,76 M1322,96 C1292,88 1266,104 1236,98" stroke-width="2.2" opacity="0.78" />
-        <!-- 左下角脈絡 -->
-        <path d="M0,900 C48,864 82,824 138,786 M56,854 C102,852 146,866 202,842 M38,826 C52,776 32,732 72,678 M92,814 C122,792 152,764 186,756" stroke-width="4.5" opacity="0.92" />
-        <path d="M0,764 C44,756 80,730 112,698 M174,900 C186,856 218,832 268,822 M118,804 C148,812 174,794 206,800" stroke-width="2.3" opacity="0.78" />
-        <!-- 右下角脈絡 -->
-        <path d="M1440,900 C1390,862 1354,824 1298,784 M1380,852 C1334,848 1292,866 1238,842 M1400,824 C1384,774 1406,728 1364,676 M1342,812 C1312,792 1280,764 1248,754" stroke-width="4.5" opacity="0.92" />
-        <path d="M1440,762 C1394,754 1360,728 1326,696 M1264,900 C1252,854 1222,830 1172,820 M1318,802 C1288,810 1262,794 1230,800" stroke-width="2.3" opacity="0.78" />
-        <!-- 左右中段細血絲 -->
-        <path d="M0,380 C34,392 62,418 82,452 M0,510 C30,498 58,478 76,446 M1440,390 C1404,404 1378,428 1358,460 M1440,520 C1408,506 1380,486 1362,454" stroke-width="2.4" opacity="0.72" />
-        <!-- 上下中段細血絲 -->
-        <path d="M560,0 C576,26 602,44 636,52 M880,0 C864,26 838,44 804,52 M580,900 C596,872 624,854 660,846 M860,900 C844,872 816,854 780,846" stroke-width="2.2" opacity="0.68" />
-      </g>
-      <g stroke="#dc2626" fill="none" stroke-linecap="round" opacity="0.62">
-        <path d="M0,10 C42,38 70,74 114,104 M1440,10 C1396,38 1366,74 1320,106 M0,890 C46,860 76,826 124,792 M1440,890 C1392,860 1362,824 1314,792" stroke-width="1.6" />
-        <path d="M24,0 C34,36 62,60 98,64 M1416,0 C1406,36 1378,60 1342,64 M26,900 C36,864 64,840 100,836 M1414,900 C1404,864 1376,840 1340,836" stroke-width="1.3" />
-      </g>
-    </svg>
-  </div>
-
-  <!-- 螢幕空間浮動傷害數字層與零延遲投射／金幣噴泉畫布 -->
-  <canvas id="fx-overlay-canvas" class="fx-overlay-canvas" aria-hidden="true"></canvas>
-  <div id="floating-damage-layer" class="floating-damage-layer" aria-hidden="true"></div>
-  <div id="impact-callout" class="impact-callout hidden" aria-live="polite"></div>
-  <div id="highlight-cheer-bar" class="highlight-cheer-bar hidden" aria-live="polite"></div>
-
-  <!-- 315 件神兵道具圖鑑視窗 -->
-  <div id="compendium-modal" class="compendium-modal hidden" role="dialog" aria-modal="true" aria-labelledby="compendium-title">
-    <div class="compendium-backdrop" id="compendium-backdrop"></div>
-    <div class="compendium-panel">
-      <div class="compendium-header">
-        <div>
-          <h2 id="compendium-title">📖 項目圖鑑 (480)</h2>
-          <div id="compendium-pool-stats" class="compendium-pool-stats"></div>
-        </div>
-        <button id="btn-close-compendium" type="button" class="btn-secondary btn-close-compendium" aria-label="關閉道具圖鑑">✕ 關閉 (ESC)</button>
-      </div>
-
-      <div id="compendium-pool-tabs" class="compendium-pool-tabs" role="tablist" aria-label="職業與共用道具池切換"></div>
-
-      <div id="compendium-trio-row" class="compendium-trio-row" aria-label="人氣角色主題裝備快速篩選">
-        <span class="trio-row-label">角色主題捷徑：</span>
-        <button type="button" class="trio-filter-chip" data-trio-filter="miku">
-          <img data-guide-img="miku" src="/src/assets/images/fighter_miku_1796908484599.jpg" alt="初音" referrerpolicy="no-referrer" />
-          <span>🎵 初音・蒼音 (7)</span>
-        </button>
-        <button type="button" class="trio-filter-chip" data-trio-filter="yumeko">
-          <img data-guide-img="yumeko" src="/src/assets/images/fighter_yumeko_1796908491011.jpg" alt="夢子" referrerpolicy="no-referrer" />
-          <span>🃏 夢子・緋瞳 (7)</span>
-        </button>
-        <button type="button" class="trio-filter-chip" data-trio-filter="remilia">
-          <img data-guide-img="remilia" src="/src/assets/images/fighter_remilia_1796908484728.jpg" alt="蕾米" referrerpolicy="no-referrer" />
-          <span>🦇 蕾米・紅魔 (8)</span>
-        </button>
-        <button type="button" class="trio-filter-chip" data-trio-filter="flandre">
-          <img src="/src/assets/images/fighter_flandre_1796908485761.jpg" alt="芙蘭" referrerpolicy="no-referrer" />
-          <span>🌈 芙蘭・晶翼 (4)</span>
-        </button>
-        <button type="button" class="trio-filter-chip" data-trio-filter="reimu">
-          <img src="/src/assets/images/fighter_reimu_1796908489195.jpg" alt="靈夢" referrerpolicy="no-referrer" />
-          <span>☯️ 靈夢・博麗 (4)</span>
-        </button>
-      </div>
-
-      <div class="compendium-toolbar">
-        <div id="compendium-rarity-tabs" class="compendium-seg-group" role="group" aria-label="稀有度篩選">
-          <button type="button" class="seg-btn active" data-rarity="all">全部品質</button>
-          <button type="button" class="seg-btn rarity-common" data-rarity="common">普通</button>
-          <button type="button" class="seg-btn rarity-rare" data-rarity="rare">稀有</button>
-          <button type="button" class="seg-btn rarity-epic" data-rarity="epic">史詩</button>
-          <button type="button" class="seg-btn rarity-legendary" data-rarity="legendary">傳說</button>
-        </div>
-
-        <select id="compendium-type-select" class="compendium-select" aria-label="道具類型篩選">
-          <option value="all">全部類型</option>
-          <option value="weapon">⚔️ 武器</option>
-          <option value="armor">🛡️ 防具</option>
-          <option value="accessory">💍 飾品</option>
-          <option value="relic">🔮 魔導器</option>
-          <option value="potion">🧪 藥水</option>
-          <option value="food">🍖 食物</option>
-        </select>
-
-        <button id="compendium-coop-toggle" type="button" class="seg-btn coop-toggle-btn">✨ 僅顯示 [團隊連攜]</button>
-
-        <input id="compendium-search" class="compendium-search" type="search" placeholder="搜尋名稱或詞條（如：大蔥、芙蘭、靈夢、血蝕）" aria-label="搜尋道具" />
-
-        <div id="compendium-result-count" class="compendium-result-count">顯示 480 / 480 件</div>
-      </div>
-
-      <div id="compendium-grid" class="compendium-grid"></div>
-    </div>
-  </div>
-
-  <!-- 命運大輪盤（停駐左側空位，不遮擋主棋盤，可邊轉邊擺裝） -->
-  <div id="chaos-roulette-overlay" class="chaos-roulette-overlay hidden" role="region" aria-labelledby="roulette-title">
-    <div class="chaos-roulette-card">
-      <div class="roulette-header">
-        <div class="roulette-title-wrap">
-          <span class="roulette-pill">✨ 2星塵</span>
-          <h3 id="roulette-title">🌀 命運大輪盤</h3>
-        </div>
-        <button id="btn-close-roulette" type="button" class="roulette-close-btn" aria-label="關閉輪盤">✕</button>
-      </div>
-      <div id="roulette-subtitle" class="roulette-subtitle">正在為隨機道具引導混沌命運……</div>
-
-      <div class="roulette-body">
-        <div class="roulette-wheel-stage">
-          <div class="roulette-outer-glow"></div>
-          <div class="roulette-pointer" aria-hidden="true">▼</div>
-          <div id="roulette-wheel-disc" class="roulette-wheel-disc"></div>
-          <div class="roulette-center-hub">✦</div>
-        </div>
-
-        <div id="roulette-result-box" class="roulette-result-box spinning">
-          <div class="roulette-target-row">
-            <div id="roulette-item-frame-slot"></div>
-            <div class="roulette-target-meta">
-              <div id="roulette-item-name" class="roulette-item-name">鎖定目標中…</div>
-              <div class="roulette-preserve-note">保留原道具外觀・詞條隨機突變</div>
-            </div>
-          </div>
-          <div id="roulette-mutation-reveal" class="roulette-mutation-reveal">
-            <span class="roulette-spinning-text">🌀 命運齒輪高速轉動中…</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 詳細分頁戰鬥日誌（停駐右側留白區不遮主棋盤：傷害統計個別武器DPS / 受擊紀錄 / 護盾回復 / 全部明細） -->
-  <aside id="combat-log-panel" class="combat-log-panel hidden" role="region" aria-label="詳細戰鬥日誌">
-    <div class="combat-log-header">
-      <div class="combat-log-title-wrap">
-        <span>📜 詳細戰報</span>
-        <span class="combat-log-hint">懸停看公式</span>
-      </div>
-      <div class="combat-log-actions">
-        <button id="btn-clear-combat-log" type="button" class="combat-log-mini-btn" title="清除畫面文字明細">清空</button>
-        <button id="btn-close-combat-log" type="button" class="combat-log-mini-btn" title="關閉戰報">✕</button>
-      </div>
-    </div>
-    <div id="combat-log-tabs" class="combat-log-tabs" role="tablist" aria-label="戰鬥日誌分頁">
-      <button type="button" class="clog-tab-btn active" data-clog-tab="damage_stats" role="tab" aria-selected="true">⚔️ 傷害統計</button>
-      <button type="button" class="clog-tab-btn" data-clog-tab="incoming" role="tab" aria-selected="false">🩸 受擊紀錄</button>
-      <button type="button" class="clog-tab-btn" data-clog-tab="sustain" role="tab" aria-selected="false">🛡️ 護盾/回復</button>
-      <button type="button" class="clog-tab-btn" data-clog-tab="all" role="tab" aria-selected="false">📜 全部明細</button>
-    </div>
-    <div id="combat-log-summary" class="combat-log-summary"></div>
-    <div id="combat-log-scope-bar" class="combat-log-scope-bar">
-      <div class="clog-scope-group" role="group" aria-label="傷害統計範圍">
-        <button type="button" class="clog-scope-btn active" data-clog-scope="mine">只看我的來源</button>
-        <button type="button" class="clog-scope-btn" data-clog-scope="all">全隊來源</button>
-      </div>
-      <span id="combat-log-source-count" class="clog-source-count">0 項來源</span>
-    </div>
-    <div id="combat-log-list" class="combat-log-list" role="log"></div>
-  </aside>
-
-  <!-- 中途加入／隨時切換個人職業彈窗（僅影響本人商店與職業被動，不重開或中斷隊友戰鬥） -->
-  <div id="class-picker-modal" class="class-picker-modal hidden" role="dialog" aria-modal="true" aria-labelledby="class-picker-title">
-    <div id="class-picker-backdrop" class="class-picker-backdrop"></div>
-    <div class="class-picker-card">
-      <div class="class-picker-header">
-        <div>
-          <h3 id="class-picker-title">🎭 選擇你的個人職業</h3>
-          <p class="class-picker-sub">僅套用於你自己的職業被動並刷新個人商店，不會中斷或重開隊友正在進行的戰鬥！</p>
-        </div>
-        <button id="btn-close-class-picker" type="button" class="btn-secondary" aria-label="關閉職業視窗">✕ 關閉</button>
-      </div>
-      <div id="class-picker-grid" class="class-select-grid class-picker-grid"></div>
-    </div>
-  </div>
-
-  <!-- 手機觸控拖曳浮動預覽與旋轉提示 -->
-  <div id="touch-drag-hint" class="touch-drag-hint hidden" aria-live="polite">
-    <span id="touch-drag-hint-text">✋ 按住拖曳・另指點一下旋轉</span>
-    <span id="touch-drag-angle-pill" class="touch-drag-angle-pill">0°</span>
-  </div>
-  <div id="touch-drag-ghost" class="touch-drag-ghost hidden" aria-hidden="true"></div>
-
-  <!-- 即時聊天室與初音／夢子／蕾米表情貼圖系統（大廳與戰鬥共用） -->
-  <div id="chat-live-toast" class="chat-live-toast" aria-live="polite"></div>
-
-  <div id="chat-dock" class="chat-dock hidden" aria-label="房間即時聊天室">
-    <div id="chat-panel" class="chat-panel hidden" role="region" aria-label="聊天室視窗">
-      <div class="chat-panel-header">
-        <div class="chat-header-title">
-          <span>💬 房間聊天室</span>
-          <span id="chat-room-tag" class="chat-room-tag">TEST01</span>
-        </div>
-        <button id="btn-close-chat" type="button" class="chat-icon-btn" title="收合聊天室 (ESC)" aria-label="收合聊天室">✕</button>
-      </div>
-
-      <div id="chat-messages" class="chat-messages" role="log" aria-live="polite"></div>
-
-      <div id="chat-sticker-tray" class="chat-sticker-tray hidden" aria-label="角色表情貼圖面板">
-        <div id="chat-sticker-tabs" class="chat-sticker-tabs" role="tablist"></div>
-        <div id="chat-sticker-grid" class="chat-sticker-grid"></div>
-      </div>
-
-      <div class="chat-input-bar">
-        <button id="btn-toggle-stickers" type="button" class="btn-sticker-toggle" title="開啟初音・夢子・蕾米貼圖與快捷語" aria-label="開啟貼圖面板">😊 貼圖</button>
-        <input id="chat-input" class="chat-input" type="text" maxlength="140" placeholder="輸入訊息與隊友聊天…" autocomplete="off" />
-        <button id="btn-chat-send" type="button" class="btn-chat-send">送出</button>
-      </div>
-    </div>
-
-    <button id="btn-toggle-chat" type="button" class="btn-chat-fab" aria-expanded="false" aria-controls="chat-panel">
-      <span class="chat-fab-icon" aria-hidden="true">💬</span>
-      <span class="chat-fab-label">聊天室</span>
-      <span id="chat-unread-badge" class="chat-unread-badge hidden">0</span>
-    </button>
-  </div>
-
-  <!-- 遊戲內改版紀錄彈窗（由新到舊條列歷史異動） -->
-  <div id="changelog-modal" class="changelog-modal hidden" role="dialog" aria-modal="true" aria-labelledby="changelog-title">
-    <div id="changelog-backdrop" class="changelog-backdrop"></div>
-    <div class="changelog-card">
-      <div class="changelog-header">
-        <div>
-          <h2 id="changelog-title">📋 版本異動與改版紀錄</h2>
-          <p class="changelog-sub">依更新時間由新到舊排序，完整保留歷次系統、平衡與介面調整項目。</p>
-        </div>
-        <button id="btn-close-changelog" type="button" class="btn-secondary" aria-label="關閉改版紀錄">✕ 關閉 (ESC)</button>
-      </div>
-      <div id="changelog-list" class="changelog-list"></div>
-    </div>
-  </div>
-
-  <!-- 一鍵工作偽裝模式（VB.NET 程式碼編輯器＋即時文字戰鬥終端機，按 F2 或 Shift+W 瞬切） -->
-  <div id="work-mode-overlay" class="work-mode-overlay hidden" role="region" aria-label="VB.NET Optimization IDE">
-    <div class="ide-menubar">
-      <div class="ide-menu-left">
-        <span class="ide-brand-dot">VB</span>
-        <span>File</span><span>Edit</span><span>View</span><span>Project</span><span>Build</span><span>Debug</span><span>Test</span><span>Analyze</span><span>Tools</span>
-      </div>
-      <div class="ide-menu-center">RuntimeBenchmarkLab.sln — Microsoft Visual Studio (Debugging)</div>
-      <div class="ide-menu-right">
-        <button id="btn-work-pause" type="button" class="ide-tool-btn" title="Space 暫停／繼續">▶ Pause (Space)</button>
-        <button id="btn-work-next-stage" type="button" class="ide-tool-btn hidden">⏭ Next Bench</button>
-        <button id="btn-exit-work-mode" type="button" class="ide-exit-btn" data-toggle-work-mode title="返回完整視覺介面 (F2 / Shift+W)">Restore View (F2)</button>
-      </div>
-    </div>
-
-    <div class="ide-workspace">
-      <!-- 左側 Solution Explorer 檔案樹 -->
-      <aside class="ide-sidebar">
-        <div class="ide-sidebar-title">SOLUTION EXPLORER</div>
-        <div class="ide-tree">
-          <div class="ide-tree-folder">▾ Solution 'VB_OptimizeLab' (1 project)</div>
-          <div class="ide-tree-folder indent-1">▾ RuntimeBenchmark</div>
-          <button type="button" class="ide-file-btn active" data-ide-tab="combat">📄 BenchmarkRunner.vb</button>
-          <button type="button" class="ide-file-btn" data-ide-tab="store">📄 PackageStore.vb</button>
-          <button type="button" class="ide-file-btn" data-ide-tab="matrix">📄 MatrixLayout14x10.vb</button>
-          <button type="button" class="ide-file-btn" data-ide-tab="changelog">📄 CHANGELOG.md</button>
-        </div>
-        <div class="ide-quick-cmd-box">
-          <div class="ide-sidebar-title">BUILD &amp; TUNING</div>
-          <button id="ide-btn-refresh" type="button" class="ide-cmd-btn">↻ Reload Packages (2g)</button>
-          <button id="ide-btn-shop-up" type="button" class="ide-cmd-btn">⬆ Upgrade Tier</button>
-          <button id="ide-btn-hp-up" type="button" class="ide-cmd-btn">＋ Alloc Heap +50</button>
-          <button id="ide-btn-gear-up" type="button" class="ide-cmd-btn">⚙ Optimize Core</button>
-          <button id="ide-btn-roulette" type="button" class="ide-cmd-btn">◈ Mutate Hash (2 Dust)</button>
-        </div>
-      </aside>
-
-      <!-- 主程式碼編輯區 + 底部 Output 終端機 -->
-      <div class="ide-main-col">
-        <div class="ide-tabbar">
-          <span id="ide-active-filename" class="ide-tab active">BenchmarkRunner.vb</span>
-          <span id="ide-live-status-pill" class="ide-tab-meta">Status: Running | Elapsed: 0.0s</span>
-        </div>
-
-        <div id="ide-editor-pane" class="ide-editor-pane" tabindex="0"></div>
-
-        <!-- 底部 Output 文字戰鬥紀錄 -->
-        <div class="ide-terminal-wrap">
-          <div class="ide-terminal-header">
-            <div class="ide-terminal-tabs">
-              <span class="ide-term-title">OUTPUT — Debug</span>
-              <button type="button" class="ide-log-filter active" data-ide-log="all">All</button>
-              <button type="button" class="ide-log-filter" data-ide-log="damage">Throughput (DPS)</button>
-              <button type="button" class="ide-log-filter" data-ide-log="incoming">Inbound (受擊)</button>
-              <button type="button" class="ide-log-filter" data-ide-log="sustain">Buffer (盾/療)</button>
-            </div>
-            <span id="ide-terminal-summary" class="ide-term-summary">DPS: 0.0 | Buffer: 0 | Heap: 320/320</span>
-          </div>
-          <div id="ide-terminal-log" class="ide-terminal-log" role="log"></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="ide-statusbar">
-      <span id="ide-status-left">Ready · VB.NET 8.0 · UTF-8 · CRLF</span>
-      <span id="ide-status-right">Ln 42, Col 18 · F2: Toggle View · Space: Pause/Resume</span>
-    </div>
-  </div>
-
-  <div id="tooltip" class="tooltip hidden"></div>
-  <div id="banner" class="banner hidden"></div>
-
-  <script src="/shared/gameRules.js"></script>
-  <script src="/shared/changelog.js"></script>
-  <script src="/shared/audioLimiter.js"></script>
-  <script src="/shared/touchGesture.js"></script>
-  <script src="/shared/chatStickers.js"></script>
-  <script src="/shared/giIconMapper.js"></script>
-  <script src="/shared/giIconBundle.js"></script>
-  <script src="/shared/items/berserkerItems.js"></script>
-  <script src="/shared/items/paladinItems.js"></script>
-  <script src="/shared/items/rangerItems.js"></script>
-  <script src="/shared/items/arcanistItems.js"></script>
-  <script src="/shared/items/alchemistItems.js"></script>
-  <script src="/shared/items/summonerItems.js"></script>
-  <script src="/shared/items/bloodmageItems.js"></script>
-  <script src="/shared/items/sharedItems.js"></script>
-  <script src="/shared/classesAndItems.js"></script>
-  <script src="animeAssets.js"></script>
-  <script src="itemSprites.js"></script>
-  <script src="fighterAnimator.js"></script>
-  <script src="game.js"></script>
+  <script src="portal.js"></script>
 </body>
 </html>
