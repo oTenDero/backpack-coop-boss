@@ -121,6 +121,9 @@
               <button id="btn-chaos-roulette" type="button" class="btn-chaos-roulette" title="消耗 2 顆團隊混沌星塵，對棋盤上 1 件隨機道具觸發混沌突變（保留原圖，隨機重骰詞條）">
                 🌀 命運大輪盤 (2星塵)
               </button>
+              <button id="btn-auto-roulette" type="button" class="btn-auto-toggle" title="開啟後，每當團隊混沌星塵達 2 顆以上且棋盤有未鎖定裝備時，自動觸發命運大輪盤">
+                🤖 自動星塵: 關
+              </button>
             </div>
             <div id="chaos-dust-pips" class="chaos-dust-pips" aria-label="團隊混沌星塵計量條"></div>
           </div>
@@ -132,6 +135,7 @@
             <div class="combat-quick-actions">
               <button id="btn-work-mode-hud" type="button" class="btn-work-stealth-hud" data-toggle-work-mode title="一鍵瞬切為 VB.NET 程式碼文字戰鬥偽裝模式（快速鍵 F2 或 Shift+W）">💻 偽裝 (F2)</button>
               <button id="btn-toggle-combat-log" type="button" class="btn-combat-log" title="展開／收合戰鬥文字紀錄（滑鼠懸停可查看完整傷害公式）">📜 戰報</button>
+              <button id="btn-auto-next" type="button" class="btn-auto-toggle" title="開啟後，擊敗 Boss 約 2.2 秒後自動接關挑戰下一關">⏩ 自動接關: 關</button>
               <button id="btn-next-stage" class="btn-next-stage hidden">🔥 下一關</button>
               <button id="btn-pause" class="btn-pause">⏸️ 暫停</button>
             </div>
@@ -177,6 +181,18 @@
           <div class="board-right-meta">
             <span id="toast-msg" class="toast-msg"></span>
             <span class="board-ctrl-hint">外框＝玩家色 · 格角徽章＝品質 · 右鍵/L鎖定防突變 · 拖曳按R旋轉</span>
+          </div>
+        </div>
+        <div class="board-preset-bar" role="toolbar" aria-label="戰鬥棋盤 1 至 3 號配置與公平自動排版">
+          <div class="preset-slots-group" role="group" aria-label="戰鬥棋盤配置切換">
+            <span class="preset-bar-label">🗂️ 戰鬥棋盤</span>
+            <button type="button" class="preset-slot-btn active" data-board-preset="1" title="切換並套用 1 號戰鬥棋盤（自動保存目前版面）">1號</button>
+            <button type="button" class="preset-slot-btn" data-board-preset="2" title="切換並套用 2 號戰鬥棋盤（自動保存目前版面）">2號</button>
+            <button type="button" class="preset-slot-btn" data-board-preset="3" title="切換並套用 3 號戰鬥棋盤（自動保存目前版面）">3號</button>
+            <button id="btn-save-preset" type="button" class="btn-save-preset" title="將目前 14×10 棋盤擺法儲存至目前選中的編號">💾 存版</button>
+          </div>
+          <div class="preset-actions-group">
+            <button id="btn-auto-arrange" type="button" class="btn-auto-arrange" title="整合雙方棋盤與個人暫存背包的全部裝備，讓兩人佔格數相當並自動最大化星號連攜（零遺失）">✨ 公平自動排版</button>
           </div>
         </div>
         <div id="summon-fleet-strip" class="summon-fleet-strip hidden" aria-label="召靈師召喚編隊（上限 6 隻，滿編合體升階）"></div>
@@ -592,6 +608,15 @@
           <button id="ide-btn-hp-up" type="button" class="ide-cmd-btn">＋ Alloc Heap +50</button>
           <button id="ide-btn-gear-up" type="button" class="ide-cmd-btn">⚙ Optimize Core</button>
           <button id="ide-btn-roulette" type="button" class="ide-cmd-btn">◈ Mutate Hash (2 Dust)</button>
+          <button id="ide-btn-auto-next" type="button" class="ide-cmd-btn">⏩ AutoNext: OFF</button>
+          <button id="ide-btn-auto-roulette" type="button" class="ide-cmd-btn">🤖 AutoDust: OFF</button>
+          <button id="ide-btn-auto-arrange" type="button" class="ide-cmd-btn">✨ AutoPack 14x10</button>
+          <div class="ide-preset-row" role="group" aria-label="Board Profile 1 to 3">
+            <button type="button" class="ide-preset-btn active" data-ide-preset="1" title="Switch to Board Profile 1">P1</button>
+            <button type="button" class="ide-preset-btn" data-ide-preset="2" title="Switch to Board Profile 2">P2</button>
+            <button type="button" class="ide-preset-btn" data-ide-preset="3" title="Switch to Board Profile 3">P3</button>
+            <button id="ide-btn-save-preset" type="button" class="ide-preset-save" title="Save active profile snapshot">Save</button>
+          </div>
         </div>
       </aside>
 

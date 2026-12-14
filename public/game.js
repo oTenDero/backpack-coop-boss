@@ -153,6 +153,7 @@
   const chaosDustCountEl = document.getElementById('chaos-dust-count');
   const chaosDustPipsEl = document.getElementById('chaos-dust-pips');
   const btnChaosRoulette = document.getElementById('btn-chaos-roulette');
+  const btnAutoRoulette = document.getElementById('btn-auto-roulette');
   const chaosRouletteOverlayEl = document.getElementById('chaos-roulette-overlay');
   const btnCloseRoulette = document.getElementById('btn-close-roulette');
   const rouletteSubtitleEl = document.getElementById('roulette-subtitle');
@@ -179,6 +180,10 @@
   const bannerEl = document.getElementById('banner');
 
   const btnNextStage = document.getElementById('btn-next-stage');
+  const btnAutoNext = document.getElementById('btn-auto-next');
+  const btnSavePreset = document.getElementById('btn-save-preset');
+  const btnAutoArrange = document.getElementById('btn-auto-arrange');
+  const boardPresetBtns = Array.from(document.querySelectorAll('[data-board-preset]'));
   const btnPause = document.getElementById('btn-pause');
   const btnMute = document.getElementById('btn-mute');
   const btnShopUpgrade = document.getElementById('btn-shop-upgrade');
@@ -2036,12 +2041,17 @@
 
     if (gameState.status === 'victory') {
       btnNextStage.classList.remove('hidden');
-      btnNextStage.textContent = boss.stage >= BASE_STAGE_COUNT
+      const baseNextLabel = boss.stage >= BASE_STAGE_COUNT
         ? `♾️ 挑戰第 ${boss.stage + 1} 關 (+10%)`
         : `🔥 挑戰第 ${boss.stage + 1} 關`;
+      btnNextStage.textContent = (gameState.autoNextStage && gameState.autoNextCountdown !== null && gameState.autoNextCountdown !== undefined)
+        ? `${baseNextLabel} (${Number(gameState.autoNextCountdown).toFixed(1)}s)`
+        : baseNextLabel;
     } else {
       btnNextStage.classList.add('hidden');
     }
+
+    syncAutoAndPresetUI();
 
     const myGold = meState && typeof meState.gold === 'number' ? meState.gold : 0;
     const upg = (meState && meState.goldUpgrade) || getGoldUpgradeBonus((meState && meState.upgradeLevel) || 0);
@@ -3301,6 +3311,63 @@
   const ideBtnHpUpEl = document.getElementById('ide-btn-hp-up');
   const ideBtnGearUpEl = document.getElementById('ide-btn-gear-up');
   const ideBtnRouletteEl = document.getElementById('ide-btn-roulette');
+  const ideBtnAutoNextEl = document.getElementById('ide-btn-auto-next');
+  const ideBtnAutoRouletteEl = document.getElementById('ide-btn-auto-roulette');
+  const ideBtnAutoArrangeEl = document.getElementById('ide-btn-auto-arrange');
+  const ideBtnSavePresetEl = document.getElementById('ide-btn-save-preset');
+  const idePresetBtns = Array.from(document.querySelectorAll('[data-ide-preset]'));
+
+  function syncAutoAndPresetUI() {
+    if (!gameState) return;
+    const autoNext = Boolean(gameState.autoNextStage);
+    const autoDust = Boolean(gameState.autoChaosRoulette);
+    const activeSlot = Number(gameState.activePresetSlot || 1);
+    const canArrange = gameState.status === 'playing' || gameState.status === 'victory';
+    const presetMap = {};
+    if (Array.isArray(gameState.boardPresets)) {
+      for (const p of gameState.boardPresets) {
+        if (p && p.slot) presetMap[p.slot] = p;
+      }
+    }
+
+    if (btnAutoNext) {
+      btnAutoNext.classList.toggle('active', autoNext);
+      btnAutoNext.textContent = autoNext ? '⏩ 自動接關: 開' : '⏩ 自動接關: 關';
+    }
+    if (btnAutoRoulette) {
+      btnAutoRoulette.classList.toggle('active', autoDust);
+      btnAutoRoulette.textContent = autoDust ? '🤖 自動星塵: 開' : '🤖 自動星塵: 關';
+    }
+    if (btnSavePreset) btnSavePreset.disabled = !canArrange;
+    if (btnAutoArrange) btnAutoArrange.disabled = !canArrange;
+    for (const btn of boardPresetBtns) {
+      const slot = Number(btn.dataset.boardPreset || 1);
+      const info = presetMap[slot] || { saved: false, itemCount: 0 };
+      btn.classList.toggle('active', slot === activeSlot);
+      btn.classList.toggle('has-saved', Boolean(info.saved));
+      btn.disabled = !canArrange;
+      btn.textContent = info.saved ? `${slot}號·${info.itemCount}` : `${slot}號`;
+    }
+
+    if (ideBtnAutoNextEl) {
+      ideBtnAutoNextEl.classList.toggle('active', autoNext);
+      ideBtnAutoNextEl.textContent = autoNext ? '⏩ AutoNext: ON' : '⏩ AutoNext: OFF';
+    }
+    if (ideBtnAutoRouletteEl) {
+      ideBtnAutoRouletteEl.classList.toggle('active', autoDust);
+      ideBtnAutoRouletteEl.textContent = autoDust ? '🤖 AutoDust: ON' : '🤖 AutoDust: OFF';
+    }
+    if (ideBtnAutoArrangeEl) ideBtnAutoArrangeEl.disabled = !canArrange;
+    if (ideBtnSavePresetEl) ideBtnSavePresetEl.disabled = !canArrange;
+    for (const btn of idePresetBtns) {
+      const slot = Number(btn.dataset.idePreset || 1);
+      const info = presetMap[slot] || { saved: false, itemCount: 0 };
+      btn.classList.toggle('active', slot === activeSlot);
+      btn.classList.toggle('has-saved', Boolean(info.saved));
+      btn.disabled = !canArrange;
+      btn.textContent = info.saved ? `P${slot}(${info.itemCount})` : `P${slot}`;
+    }
+  }
 
   let workModeTab = 'combat';
   let workModeLogFilter = 'all';
@@ -3463,7 +3530,7 @@
       add(`<span class="vb-kw">End Module</span>`);
     } else if (workModeTab === 'matrix') {
       const items = Array.isArray(gameState.boardItems) ? gameState.boardItems : [];
-      add(`<span class="vb-kw">Module</span> <span class="vb-type">MatrixLayout14x10</span> <span class="vb-cmt">' Active Modules=${items.length}</span>`);
+      add(`<span class="vb-kw">Module</span> <span class="vb-type">MatrixLayout14x10</span> <span class="vb-cmt">' Profile=P${gameState.activePresetSlot || 1} | Active Modules=${items.length}</span>`);
       add('');
       // 產生精簡 14x10 ASCII 矩陣
       const grid = Array.from({ length: GRID_ROWS }, () => Array(GRID_COLS).fill('.'));
@@ -3511,8 +3578,15 @@
       btnWorkPauseEl.textContent = (gameState && gameState.paused) ? '▶ Resume (Space)' : '⏸ Pause (Space)';
     }
     if (btnWorkNextStageEl) {
-      btnWorkNextStageEl.classList.toggle('hidden', !(gameState && gameState.status === 'victory'));
+      const isVictory = Boolean(gameState && gameState.status === 'victory');
+      btnWorkNextStageEl.classList.toggle('hidden', !isVictory);
+      if (isVictory) {
+        btnWorkNextStageEl.textContent = (gameState.autoNextStage && gameState.autoNextCountdown !== null && gameState.autoNextCountdown !== undefined)
+          ? `⏭ Next (${Number(gameState.autoNextCountdown).toFixed(1)}s)`
+          : '⏭ Next Bench';
+      }
     }
+    syncAutoAndPresetUI();
     if (ideTerminalSummaryEl && gameState && gameState.team && gameState.metrics) {
       ideTerminalSummaryEl.textContent = `DPS: ${Number(gameState.metrics.dps || 0).toFixed(1)} | Buffer: ${Math.round(gameState.team.shield || 0)} | Heap: ${Math.round(gameState.team.hp || 0)}/${Math.round(gameState.team.maxHp || 320)} | Gold: ${meState ? Math.floor(meState.gold || 0) : 0}`;
     }
@@ -3596,6 +3670,22 @@
   if (ideBtnHpUpEl) ideBtnHpUpEl.addEventListener('click', () => sendMsg({ type: 'upgrade_hp' }));
   if (ideBtnGearUpEl) ideBtnGearUpEl.addEventListener('click', () => sendMsg({ type: 'gold_upgrade' }));
   if (ideBtnRouletteEl) ideBtnRouletteEl.addEventListener('click', () => sendMsg({ type: 'chaos_roulette' }));
+  if (ideBtnAutoNextEl) ideBtnAutoNextEl.addEventListener('click', () => sendMsg({ type: 'toggle_auto_next' }));
+  if (ideBtnAutoRouletteEl) ideBtnAutoRouletteEl.addEventListener('click', () => sendMsg({ type: 'toggle_auto_roulette' }));
+  if (ideBtnAutoArrangeEl) ideBtnAutoArrangeEl.addEventListener('click', () => {
+    sendMsg({ type: 'auto_arrange_board' });
+    setTimeout(() => renderWorkModeOverlay(true), 120);
+  });
+  if (ideBtnSavePresetEl) ideBtnSavePresetEl.addEventListener('click', () => {
+    sendMsg({ type: 'save_board_preset', slot: (gameState && gameState.activePresetSlot) || 1 });
+  });
+  for (const btn of idePresetBtns) {
+    btn.addEventListener('click', () => {
+      const slot = Number(btn.dataset.idePreset || 1);
+      sendMsg({ type: 'switch_board_preset', slot });
+      setTimeout(() => renderWorkModeOverlay(true), 120);
+    });
+  }
 
   // === 房間即時聊天室與初音／夢子／蕾米表情貼圖系統 ===
   const chatDockEl = document.getElementById('chat-dock');
@@ -4256,6 +4346,37 @@
     btnChaosRoulette.addEventListener('click', () => {
       ensureAudioCtx();
       sendMsg({ type: 'chaos_roulette' });
+    });
+  }
+  if (btnAutoRoulette) {
+    btnAutoRoulette.addEventListener('click', () => {
+      ensureAudioCtx();
+      sendMsg({ type: 'toggle_auto_roulette' });
+    });
+  }
+  if (btnAutoNext) {
+    btnAutoNext.addEventListener('click', () => {
+      ensureAudioCtx();
+      sendMsg({ type: 'toggle_auto_next' });
+    });
+  }
+  if (btnAutoArrange) {
+    btnAutoArrange.addEventListener('click', () => {
+      ensureAudioCtx();
+      sendMsg({ type: 'auto_arrange_board' });
+    });
+  }
+  if (btnSavePreset) {
+    btnSavePreset.addEventListener('click', () => {
+      ensureAudioCtx();
+      sendMsg({ type: 'save_board_preset', slot: (gameState && gameState.activePresetSlot) || 1 });
+    });
+  }
+  for (const btn of boardPresetBtns) {
+    btn.addEventListener('click', () => {
+      ensureAudioCtx();
+      const slot = Number(btn.dataset.boardPreset || 1);
+      sendMsg({ type: 'switch_board_preset', slot });
     });
   }
   if (btnCloseRoulette) btnCloseRoulette.addEventListener('click', closeChaosRoulette);

@@ -990,8 +990,8 @@ test('In-game Changelog history (newest-first) and unified 5-fighter tactical ti
   const { pickCompanionTip } = require('./gameRules');
 
   assert.ok(Array.isArray(CHANGELOG_ENTRIES) && CHANGELOG_ENTRIES.length >= 6, 'must preserve multi-version history');
-  assert.equal(CHANGELOG_ENTRIES[0].version, 'v2.7', 'newest version must be listed first');
-  assert.equal(getLatestChangelog().version, 'v2.7');
+  assert.equal(CHANGELOG_ENTRIES[0].version, 'v2.8', 'newest version must be listed first');
+  assert.equal(getLatestChangelog().version, 'v2.8');
 
   // Verify strictly descending semantic versions
   const parseVer = (v) => String(v).replace(/^v/, '').split('.').map(Number);
@@ -1147,6 +1147,107 @@ test('Server-side Enterprise Access Gate: HMAC session tokens, env override, rat
   assert.ok(!combinedPortal.includes('localstorage'), 'Session token must NOT be stored in localStorage');
   assert.ok(!combinedPortal.includes('sessionstorage'), 'Session token must NOT be stored in sessionStorage');
 });
+
+test('Fair-share Auto Board Layout (equal player cells + star synergies + lossless) and 1-3 Board Preset switching', () => {
+  const { ITEM_DEFS, getRotatedGeometry } = require('./classesAndItems');
+  const { solveAutoBoardLayout, buildBoardPresetSnapshot, applyBoardPreset } = require('./autoLayout');
+
+  // Pick real items with star patterns and standard items from ITEM_DEFS
+  const allKeys = Object.keys(ITEM_DEFS);
+  const starItemKey = allKeys.find((k) => ITEM_DEFS[k].star && (ITEM_DEFS[k].star.target === 'weapon' || ITEM_DEFS[k].star.target === 'all'));
+  const weaponKeys = allKeys.filter((k) => ITEM_DEFS[k].type === 'weapon').slice(0, 6);
+  const supportKeys = allKeys.filter((k) => ITEM_DEFS[k].type !== 'weapon').slice(0, 8);
+  assert.ok(starItemKey && weaponKeys.length >= 4 && supportKeys.length >= 6);
+
+  const p1Items = [
+    { id: 'p1_1', ownerId: 'p1', ownerName: 'Alice', ownerColor: '#38bdf8', key: starItemKey, chaosLocked: false, mutation: null },
+    { id: 'p1_2', ownerId: 'p1', ownerName: 'Alice', ownerColor: '#38bdf8', key: weaponKeys[0], chaosLocked: false, mutation: null },
+    { id: 'p1_3', ownerId: 'p1', ownerName: 'Alice', ownerColor: '#38bdf8', key: weaponKeys[1], chaosLocked: false, mutation: null },
+    { id: 'p1_4', ownerId: 'p1', ownerName: 'Alice', ownerColor: '#38bdf8', key: supportKeys[0], chaosLocked: false, mutation: null },
+    { id: 'p1_5', ownerId: 'p1', ownerName: 'Alice', ownerColor: '#38bdf8', key: supportKeys[1], chaosLocked: false, mutation: null },
+    { id: 'p1_6', ownerId: 'p1', ownerName: 'Alice', ownerColor: '#38bdf8', key: supportKeys[2], chaosLocked: false, mutation: null },
+    { id: 'p1_7', ownerId: 'p1', ownerName: 'Alice', ownerColor: '#38bdf8', key: supportKeys[3], chaosLocked: false, mutation: null }
+  ];
+  const p2Items = [
+    { id: 'p2_1', ownerId: 'p2', ownerName: 'Bob', ownerColor: '#f472b6', key: starItemKey, chaosLocked: false, mutation: null },
+    { id: 'p2_2', ownerId: 'p2', ownerName: 'Bob', ownerColor: '#f472b6', key: weaponKeys[2], chaosLocked: false, mutation: null },
+    { id: 'p2_3', ownerId: 'p2', ownerName: 'Bob', ownerColor: '#f472b6', key: weaponKeys[3], chaosLocked: false, mutation: null },
+    { id: 'p2_4', ownerId: 'p2', ownerName: 'Bob', ownerColor: '#f472b6', key: supportKeys[4], chaosLocked: false, mutation: null },
+    { id: 'p2_5', ownerId: 'p2', ownerName: 'Bob', ownerColor: '#f472b6', key: supportKeys[5], chaosLocked: false, mutation: null },
+    { id: 'p2_6', ownerId: 'p2', ownerName: 'Bob', ownerColor: '#f472b6', key: supportKeys[6], chaosLocked: false, mutation: null },
+    { id: 'p2_7', ownerId: 'p2', ownerName: 'Bob', ownerColor: '#f472b6', key: supportKeys[7], chaosLocked: false, mutation: null }
+  ];
+
+  // 1. Solve on standard 14x10 board: zero loss, zero overlap, positive star links
+  const fullRes = solveAutoBoardLayout({
+    cols: 14,
+    rows: 10,
+    itemsByPlayer: [
+      { playerId: 'p1', items: p1Items },
+      { playerId: 'p2', items: p2Items }
+    ],
+    ITEM_DEFS,
+    getRotatedGeometry
+  });
+  const unplacedTotal = (fullRes.unplacedByPlayer.get('p1')?.length || 0) + (fullRes.unplacedByPlayer.get('p2')?.length || 0);
+  assert.equal(fullRes.placed.length, p1Items.length + p2Items.length, 'all 14 items should easily fit on 14x10 board');
+  assert.equal(fullRes.placed.length + unplacedTotal, p1Items.length + p2Items.length, 'must preserve 100% of items');
+  assert.ok(fullRes.stats.totalLinks > 0, `expected > 0 star links, got ${fullRes.stats.totalLinks}`);
+
+  // Verify zero cell overlap & in-bounds
+  const seenCells = new Set();
+  for (const it of fullRes.placed) {
+    const geom = getRotatedGeometry(it.key, it.rotation);
+    for (const c of geom.cells) {
+      const gx = it.x + c.x;
+      const gy = it.y + c.y;
+      assert.ok(gx >= 0 && gx < 14 && gy >= 0 && gy < 10, `cell (${gx},${gy}) out of bounds`);
+      const k = `${gx},${gy}`;
+      assert.ok(!seenCells.has(k), `overlap detected at ${k}`);
+      seenCells.add(k);
+    }
+  }
+
+  // 2. Fair-share cell balance on a tighter grid where both players compete for space
+  const tightRes = solveAutoBoardLayout({
+    cols: 6,
+    rows: 4,
+    itemsByPlayer: [
+      { playerId: 'p1', items: p1Items },
+      { playerId: 'p2', items: p2Items }
+    ],
+    ITEM_DEFS,
+    getRotatedGeometry
+  });
+  const tightUnplaced = (tightRes.unplacedByPlayer.get('p1')?.length || 0) + (tightRes.unplacedByPlayer.get('p2')?.length || 0);
+  assert.equal(tightRes.placed.length + tightUnplaced, p1Items.length + p2Items.length, 'tight pack must remain lossless');
+  const p1Cells = tightRes.stats.cellsByPlayer.p1 || 0;
+  const p2Cells = tightRes.stats.cellsByPlayer.p2 || 0;
+  assert.ok(p1Cells > 0 && p2Cells > 0, 'both players must get board cells');
+  assert.ok(Math.abs(p1Cells - p2Cells) <= 4, `expected fair cell share, got p1=${p1Cells}, p2=${p2Cells}`);
+
+  // 3. Preset 1 -> Preset 2 -> Preset 1 lossless switching with zero duplication
+  const preset1 = buildBoardPresetSnapshot(fullRes.placed);
+  assert.equal(preset1.length, fullRes.placed.length);
+
+  // Add a newly purchased extra item to owned pool; applying Preset 1 must place Preset 1 items and return extra to stash
+  const extraItem = { id: 'p1_extra', ownerId: 'p1', ownerName: 'Alice', ownerColor: '#38bdf8', key: supportKeys[0], chaosLocked: false, mutation: null };
+  const ownedWithExtra = [...p1Items, ...p2Items, extraItem];
+  const applied = applyBoardPreset({
+    cols: 14,
+    rows: 10,
+    presetEntries: preset1,
+    ownedItems: ownedWithExtra,
+    ITEM_DEFS,
+    getRotatedGeometry
+  });
+  assert.equal(applied.placed.length, preset1.length, 'all preset 1 items should restore cleanly');
+  const restoredIds = new Set(applied.placed.map((it) => it.id));
+  assert.equal(restoredIds.size, applied.placed.length, 'zero duplicate item IDs');
+  const extraInStash = (applied.stashByPlayer.get('p1') || []).some((it) => it.id === 'p1_extra');
+  assert.equal(extraInStash, true, 'non-preset owned item must safely return to owner stash');
+});
+
 
 
 

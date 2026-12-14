@@ -3,6 +3,11 @@ const http = require('http');
 const path = require('path');
 const { createNativeStaticHandler, NativeWebSocketShim } = require('./shared/nativeServerFallback');
 const AuthGate = require('./private/authGate');
+const {
+  solveAutoBoardLayout,
+  buildBoardPresetSnapshot,
+  applyBoardPreset
+} = require('./shared/autoLayout');
 
 let express = null;
 try {
@@ -480,6 +485,12 @@ function createRoom(code) {
     summons: [],
     chaosDust: CHAOS_DUST_CONFIG.initial,
     lastCoopDustTime: -999,
+    autoNextStage: false,
+    autoNextStageTimer: 0,
+    autoChaosRoulette: false,
+    autoRouletteCooldown: 0,
+    activePresetSlot: 1,
+    boardPresets: { 1: null, 2: null, 3: null },
     elapsedTime: 0,
     dotTimer: 0,
     decayTimer: 0,
@@ -768,6 +779,10 @@ function startBattle(room, stageNum = room.selectedStage) {
   room.summons = [];
   room.chaosDust = CHAOS_DUST_CONFIG.initial;
   room.lastCoopDustTime = -999;
+  room.autoNextStageTimer = 0;
+  room.autoRouletteCooldown = 0;
+  room.activePresetSlot = 1;
+  room.boardPresets = { 1: null, 2: null, 3: null };
   room.lastHighlightTime = -99;
   room.maxSingleHit = 90;
   room.elapsedTime = 0;
@@ -840,6 +855,8 @@ function advanceNextStage(room) {
   grantPersonalGoldToAll(room, bonus);
   room.chaosDust = clampChaosDust(room.chaosDust + 1);
   room.lastCoopDustTime = -999;
+  room.autoNextStageTimer = 0;
+  room.autoRouletteCooldown = 0;
   room.elapsedTime = 0;
   room.dotTimer = 0;
   room.decayTimer = 0;
@@ -2361,6 +2378,7 @@ function tickRoom(room) {
 
         if (room.boss.hp <= 0) {
           room.status = 'victory';
+          room.autoNextStageTimer = 0;
           room.pendingEvents.push({
             type: 'banner',
             text: buildVictoryBannerText(room.boss)
@@ -2370,6 +2388,36 @@ function tickRoom(room) {
           room.pendingEvents.push({ type: 'banner', text: '💀 全隊陣亡！可點擊「重開本關」或「返回大廳」。' });
         }
       }
+
+      // 自動星塵轉盤：足量且場上有未鎖定裝備時自動發動命運大輪盤
+      if (room.status === 'playing' && !room.paused) {
+        room.autoRouletteCooldown = Math.max(0, (room.autoRouletteCooldown || 0) - DT);
+        if (
+          room.autoChaosRoulette &&
+          room.autoRouletteCooldown <= 0 &&
+          room.chaosDust >= CHAOS_DUST_CONFIG.rouletteCost &&
+          room.boardItems.length > 0
+        ) {
+          const autoRes = executeChaosRoulette(room, '🤖 自動星塵');
+          if (autoRes.ok) {
+            room.autoRouletteCooldown = 2.6;
+          } else {
+            // 若全場皆已鎖定，稍待 1.5s 再檢查避免每 tick 重算
+            room.autoRouletteCooldown = 1.5;
+          }
+        }
+      }
+    }
+  } else if (room.status === 'victory' && room.autoNextStage) {
+    // 自動接關：擊敗 Boss 後稍停 2.2 秒展示戰果與結算，隨即自動推進下一關
+    room.autoNextStageTimer = (room.autoNextStageTimer || 0) + DT;
+    if (room.autoNextStageTimer >= 2.2) {
+      const nextStageNum = room.boss.stage + 1;
+      advanceNextStage(room);
+      room.pendingEvents.push({
+        type: 'toast',
+        text: `⏩ 自動接關已啟動：進入第 ${nextStageNum} 關！`
+      });
     }
   }
 
@@ -2382,6 +2430,17 @@ function tickRoom(room) {
     selectedStage: room.selectedStage,
     paused: room.paused,
     pausedBy: room.pausedBy,
+    autoNextStage: Boolean(room.autoNextStage),
+    autoNextCountdown: room.status === 'victory' && room.autoNextStage
+      ? Number(Math.max(0, 2.2 - (room.autoNextStageTimer || 0)).toFixed(1))
+      : 0,
+    autoChaosRoulette: Boolean(room.autoChaosRoulette),
+    activePresetSlot: room.activePresetSlot || 1,
+    boardPresets: [1, 2, 3].map((slot) => ({
+      slot,
+      saved: Boolean(room.boardPresets && room.boardPresets[slot]),
+      itemCount: room.boardPresets && room.boardPresets[slot] ? room.boardPresets[slot].length : 0
+    })),
     elapsedTime: Number(room.elapsedTime.toFixed(1)),
     shopAutoRefreshIn: Number(Math.max(0, room.shopAutoRefreshTimer).toFixed(1)),
     chaosDust: room.chaosDust,
@@ -2524,6 +2583,145 @@ function tickRoom(room) {
 
   room.pendingEvents = [];
   room.pendingCombatLogs = [];
+}
+
+function executeChaosRoulette(room, casterName) {
+  if (room.chaosDust < CHAOS_DUST_CONFIG.rouletteCost) {
+    return { ok: false, error: `混沌星塵不足（需要 ${CHAOS_DUST_CONFIG.rouletteCost} 顆，目前 ${room.chaosDust} 顆）！` };
+  }
+  if (room.boardItems.length === 0) {
+    return { ok: false, error: '棋盤上尚未擺放任何道具，無法啟動命運大輪盤！' };
+  }
+  const pickRes = pickChaosRouletteTarget(room.boardItems);
+  if (!pickRes.target) {
+    return { ok: false, error: '棋盤上所有道具皆已🔒鎖定保護！請先解鎖至少 1 件再轉動命運大輪盤。' };
+  }
+  room.chaosDust = clampChaosDust(room.chaosDust - CHAOS_DUST_CONFIG.rouletteCost);
+  const target = pickRes.target;
+  const targetDef = ITEM_DEFS[target.key];
+  const mutation = rollChaosMutation(targetDef, Math.random, target.mutation ? target.mutation.id : null);
+  target.mutation = mutation;
+  refreshStaminaProfile(room);
+
+  const decoys = CHAOS_MUTATIONS.filter((m) => m.id !== mutation.id)
+    .sort(() => Math.random() - 0.5)
+    .slice(0, 7);
+  const landingIndex = Math.floor(Math.random() * 8);
+  const wheelSlices = [];
+  let decoyPtr = 0;
+  for (let i = 0; i < 8; i++) {
+    const src = i === landingIndex ? mutation : decoys[decoyPtr++];
+    wheelSlices.push({
+      id: src.id,
+      name: src.name,
+      icon: src.icon,
+      tier: src.tier,
+      color: src.color
+    });
+  }
+
+  room.pendingEvents.push({
+    type: 'chaos_roulette',
+    casterName,
+    itemId: target.id,
+    itemKey: target.key,
+    itemName: targetDef ? targetDef.name : target.key,
+    itemRarity: targetDef ? targetDef.rarity : 'common',
+    mutation,
+    wheelSlices,
+    landingIndex
+  });
+  if (mutation.tier === 'blessed' || mutation.tier === 'cursed') {
+    emitRoomHighlight(
+      room,
+      casterName,
+      mutation.tier === 'blessed'
+        ? `🎰 ${casterName} 歐皇附體！【${targetDef ? targetDef.name : target.key}】骰出【${mutation.name}】！`
+        : `💀 ${casterName} 輪盤翻車！【${targetDef ? targetDef.name : target.key}】抽到【${mutation.name}】！`,
+      mutation.tier === 'blessed' ? 'blessed' : 'cursed',
+      true
+    );
+  }
+  return { ok: true, target, mutation };
+}
+
+function hydratePlacedBoardItem(room, rawItem) {
+  const def = ITEM_DEFS[rawItem.key];
+  const owner = room.players.get(rawItem.ownerId);
+  return {
+    id: rawItem.id || genId(),
+    key: rawItem.key,
+    x: rawItem.x,
+    y: rawItem.y,
+    rotation: ((Number(rawItem.rotation) || 0) % 4 + 4) % 4,
+    ownerId: rawItem.ownerId,
+    ownerName: (owner && owner.name) || rawItem.ownerName || '隊友',
+    ownerClassId: (owner && owner.classId) || rawItem.ownerClassId || CLASS_IDS[0],
+    ownerColor: (owner && owner.color) || rawItem.ownerColor || '#38bdf8',
+    chaosLocked: Boolean(rawItem.chaosLocked),
+    removeLockRemaining: 0,
+    cdElapsed: typeof rawItem.cdElapsed === 'number' ? rawItem.cdElapsed : 0,
+    effectiveCooldown: def ? def.cooldown : 2.0,
+    effectiveStaminaCost: def ? def.staminaCost : 0,
+    outOfStamina: false,
+    pantingRemaining: 0,
+    mutation: rawItem.mutation || null,
+    adjMods: [],
+    adjSummary: { bonusDamage: 0, bonusShield: 0, bonusHeal: 0, hastePct: 0, staminaReducePct: 0 }
+  };
+}
+
+function collectAllOwnedItemsByPlayer(room) {
+  const map = new Map();
+  for (const p of room.players.values()) {
+    map.set(p.id, []);
+  }
+  for (const it of room.boardItems) {
+    if (!map.has(it.ownerId)) map.set(it.ownerId, []);
+    map.get(it.ownerId).push({
+      id: it.id,
+      key: it.key,
+      ownerId: it.ownerId,
+      ownerName: it.ownerName,
+      ownerClassId: it.ownerClassId,
+      ownerColor: it.ownerColor,
+      mutation: it.mutation || null,
+      chaosLocked: Boolean(it.chaosLocked),
+      cdElapsed: it.cdElapsed || 0
+    });
+  }
+  for (const p of room.players.values()) {
+    const arr = map.get(p.id);
+    for (const st of p.stash || []) {
+      arr.push({
+        id: st.id || genId(),
+        key: st.key,
+        ownerId: p.id,
+        ownerName: p.name,
+        ownerClassId: p.classId,
+        ownerColor: p.color || '#38bdf8',
+        mutation: st.mutation || null,
+        chaosLocked: Boolean(st.chaosLocked),
+        cdElapsed: 0
+      });
+    }
+  }
+  return Array.from(map.entries()).map(([playerId, items]) => ({ playerId, items }));
+}
+
+function applyRoomOwnedDistribution(room, placedEntries, unplacedMap) {
+  room.boardItems = placedEntries.map((entry) => hydratePlacedBoardItem(room, entry));
+  for (const p of room.players.values()) {
+    const rest = unplacedMap.get(p.id) || [];
+    p.stash = rest.map((st) => ({
+      id: st.id || genId(),
+      key: st.key,
+      mutation: st.mutation || null,
+      chaosLocked: Boolean(st.chaosLocked)
+    }));
+  }
+  computeAdjacency(room);
+  recalculateTeamMaxHp(room, false);
 }
 
 const APP_SHELL_HTML = (() => {
@@ -2856,6 +3054,124 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'toggle_auto_next') {
+      currentRoom.autoNextStage = !currentRoom.autoNextStage;
+      if (currentRoom.autoNextStage && currentRoom.status === 'victory') {
+        currentRoom.autoNextStageTimer = 1.2;
+      } else {
+        currentRoom.autoNextStageTimer = 0;
+      }
+      currentRoom.pendingEvents.push({
+        type: 'toast',
+        text: currentRoom.autoNextStage
+          ? `⏩ ${currentPlayer.name} 開啟【自動接關】（通關後自動進入下一關）`
+          : `⏹️ ${currentPlayer.name} 關閉【自動接關】`
+      });
+      return;
+    }
+
+    if (msg.type === 'toggle_auto_roulette') {
+      currentRoom.autoChaosRoulette = !currentRoom.autoChaosRoulette;
+      currentRoom.autoRouletteCooldown = 0.2;
+      currentRoom.pendingEvents.push({
+        type: 'toast',
+        text: currentRoom.autoChaosRoulette
+          ? `🤖 ${currentPlayer.name} 開啟【自動星塵】（每滿 ${CHAOS_DUST_CONFIG.rouletteCost} 星塵自動轉動大輪盤）`
+          : `⏹️ ${currentPlayer.name} 關閉【自動星塵】`
+      });
+      return;
+    }
+
+    if (msg.type === 'auto_arrange_board') {
+      if (currentRoom.status !== 'playing' && currentRoom.status !== 'victory') return;
+      const itemsByPlayer = collectAllOwnedItemsByPlayer(currentRoom);
+      const totalOwned = itemsByPlayer.reduce((acc, g) => acc + g.items.length, 0);
+      if (totalOwned === 0) {
+        sendError('場上與暫存區目前皆無可排版裝備！');
+        return;
+      }
+      const res = solveAutoBoardLayout({
+        cols: GRID_COLS,
+        rows: GRID_ROWS,
+        itemsByPlayer,
+        ITEM_DEFS,
+        getRotatedGeometry
+      });
+      applyRoomOwnedDistribution(currentRoom, res.placed, res.unplacedByPlayer);
+      // 同步更新目前啟用中的預設配置藍圖
+      const activeSlot = currentRoom.activePresetSlot || 1;
+      currentRoom.boardPresets[activeSlot] = buildBoardPresetSnapshot(currentRoom.boardItems);
+
+      const cellSummary = Array.from(currentRoom.players.values())
+        .map((p) => `${p.name} ${res.stats.cellsByPlayer[p.id] || 0}格`)
+        .join(' / ');
+      currentRoom.pendingEvents.push({
+        type: 'toast',
+        text: `✨ ${currentPlayer.name} 執行自動排版（配置 ${activeSlot}）：上陣 ${res.stats.totalPlaced} 件・${res.stats.totalLinks} 條星號連攜｜${cellSummary}`
+      });
+      return;
+    }
+
+    if (msg.type === 'save_board_preset') {
+      if (currentRoom.status !== 'playing' && currentRoom.status !== 'victory') return;
+      const slot = Number(msg.slot || currentRoom.activePresetSlot || 1);
+      if (slot !== 1 && slot !== 2 && slot !== 3) return;
+      currentRoom.boardPresets[slot] = buildBoardPresetSnapshot(currentRoom.boardItems);
+      currentRoom.activePresetSlot = slot;
+      currentRoom.pendingEvents.push({
+        type: 'toast',
+        text: `💾 ${currentPlayer.name} 已將目前陣型（${currentRoom.boardItems.length} 件）儲存至【配置 ${slot}】`
+      });
+      return;
+    }
+
+    if (msg.type === 'switch_board_preset') {
+      if (currentRoom.status !== 'playing' && currentRoom.status !== 'victory') return;
+      const slot = Number(msg.slot);
+      if (slot !== 1 && slot !== 2 && slot !== 3) return;
+      const prevSlot = currentRoom.activePresetSlot || 1;
+
+      // 切換前自動將目前棋盤快照存入原配置槽，避免遺失剛剛手動調整的排法
+      currentRoom.boardPresets[prevSlot] = buildBoardPresetSnapshot(currentRoom.boardItems);
+      currentRoom.activePresetSlot = slot;
+
+      if (slot === prevSlot) {
+        currentRoom.pendingEvents.push({
+          type: 'toast',
+          text: `📋 目前已套用【配置 ${slot}】出戰（${currentRoom.boardItems.length} 件）`
+        });
+        return;
+      }
+
+      const targetBlueprint = currentRoom.boardPresets[slot];
+      if (!targetBlueprint) {
+        // 該槽位尚未存過：複製當前盤面作為起點，讓玩家可獨立調整此配置
+        currentRoom.boardPresets[slot] = buildBoardPresetSnapshot(currentRoom.boardItems);
+        currentRoom.pendingEvents.push({
+          type: 'toast',
+          text: `📋 ${currentPlayer.name} 切換至【配置 ${slot}】（已建立新配置，可直接拖曳或點自動排版，切換即自動保存）`
+        });
+        return;
+      }
+
+      const grouped = collectAllOwnedItemsByPlayer(currentRoom);
+      const flatOwned = grouped.flatMap((g) => g.items);
+      const applied = applyBoardPreset({
+        cols: GRID_COLS,
+        rows: GRID_ROWS,
+        presetEntries: targetBlueprint,
+        ownedItems: flatOwned,
+        ITEM_DEFS,
+        getRotatedGeometry
+      });
+      applyRoomOwnedDistribution(currentRoom, applied.placed, applied.stashByPlayer);
+      currentRoom.pendingEvents.push({
+        type: 'toast',
+        text: `⚡ ${currentPlayer.name} 已切換並套用【配置 ${slot}】出戰：上陣 ${applied.stats.totalPlaced} 件・${applied.stats.totalLinks} 條星號連攜！`
+      });
+      return;
+    }
+
     if (msg.type === 'chat_send') {
       const rate = currentRoom.chatLimiter.allow(currentPlayer.id, Date.now());
       if (!rate.ok) {
@@ -2929,63 +3245,8 @@ wss.on('connection', (ws) => {
       }
 
       case 'chaos_roulette': {
-        if (currentRoom.chaosDust < CHAOS_DUST_CONFIG.rouletteCost) {
-          return sendError(`混沌星塵不足（需要 ${CHAOS_DUST_CONFIG.rouletteCost} 顆，目前 ${currentRoom.chaosDust} 顆）！`);
-        }
-        if (currentRoom.boardItems.length === 0) {
-          return sendError('棋盤上尚未擺放任何道具，無法啟動命運大輪盤！');
-        }
-        const pickRes = pickChaosRouletteTarget(currentRoom.boardItems);
-        if (!pickRes.target) {
-          return sendError('棋盤上所有道具皆已🔒鎖定保護！請先解鎖至少 1 件再轉動命運大輪盤。');
-        }
-        currentRoom.chaosDust = clampChaosDust(currentRoom.chaosDust - CHAOS_DUST_CONFIG.rouletteCost);
-        const target = pickRes.target;
-        const targetDef = ITEM_DEFS[target.key];
-        const mutation = rollChaosMutation(targetDef, Math.random, target.mutation ? target.mutation.id : null);
-        target.mutation = mutation;
-        refreshStaminaProfile(currentRoom);
-
-        // 組裝 8 格輪盤切片（確保包含本次擲出的突變並精準停在 landingIndex）
-        const decoys = CHAOS_MUTATIONS.filter((m) => m.id !== mutation.id)
-          .sort(() => Math.random() - 0.5)
-          .slice(0, 7);
-        const landingIndex = Math.floor(Math.random() * 8);
-        const wheelSlices = [];
-        let decoyPtr = 0;
-        for (let i = 0; i < 8; i++) {
-          const src = i === landingIndex ? mutation : decoys[decoyPtr++];
-          wheelSlices.push({
-            id: src.id,
-            name: src.name,
-            icon: src.icon,
-            tier: src.tier,
-            color: src.color
-          });
-        }
-
-        currentRoom.pendingEvents.push({
-          type: 'chaos_roulette',
-          casterName: currentPlayer.name,
-          itemId: target.id,
-          itemKey: target.key,
-          itemName: targetDef ? targetDef.name : target.key,
-          itemRarity: targetDef ? targetDef.rarity : 'common',
-          mutation,
-          wheelSlices,
-          landingIndex
-        });
-        if (mutation.tier === 'blessed' || mutation.tier === 'cursed') {
-          emitRoomHighlight(
-            currentRoom,
-            currentPlayer.name,
-            mutation.tier === 'blessed'
-              ? `🎰 ${currentPlayer.name} 歐皇附體！【${targetDef ? targetDef.name : target.key}】骰出【${mutation.name}】！`
-              : `💀 ${currentPlayer.name} 輪盤翻車！【${targetDef ? targetDef.name : target.key}】抽到【${mutation.name}】！`,
-            mutation.tier === 'blessed' ? 'blessed' : 'cursed',
-            true
-          );
-        }
+        const res = executeChaosRoulette(currentRoom, currentPlayer.name);
+        if (!res.ok) return sendError(res.error);
         break;
       }
 
@@ -3185,7 +3446,7 @@ wss.on('connection', (ws) => {
 
         currentPlayer.stash.splice(idx, 1);
         const def = ITEM_DEFS[st.key];
-        const newId = genId();
+        const newId = st.id || genId();
         currentRoom.boardItems.push({
           id: newId,
           key: st.key,
@@ -3257,7 +3518,7 @@ wss.on('connection', (ws) => {
         if (currentPlayer.stash.length >= 12) return sendError('個人暫存區已滿！');
         currentRoom.boardItems.splice(idx, 1);
         currentPlayer.stash.push({
-          id: genId(),
+          id: item.id || genId(),
           key: item.key,
           mutation: item.mutation || null,
           chaosLocked: Boolean(item.chaosLocked)
