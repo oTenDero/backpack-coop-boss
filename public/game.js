@@ -3533,6 +3533,11 @@
       mutedBeforeWorkMode = audioLimiter.muted;
       audioLimiter.setMuted(true);
       renderWorkModeOverlay(true);
+      if (ideChatOpen) {
+        ideChatUnread = 0;
+        updateIdeChatToggleLabel();
+        renderIdeChatMessages();
+      }
     } else {
       audioLimiter.setMuted(mutedBeforeWorkMode);
       if (btnMute) {
@@ -3608,6 +3613,20 @@
   const chatUnreadBadgeEl = document.getElementById('chat-unread-badge');
   const chatLiveToastEl = document.getElementById('chat-live-toast');
 
+  // F2 工作模式右側隱蔽 Live Share 聊天頻道元件
+  const ideWorkspaceEl = document.getElementById('ide-workspace');
+  const ideChatSidebarEl = document.getElementById('ide-chat-sidebar');
+  const ideChatRoomEl = document.getElementById('ide-chat-room');
+  const ideChatMessagesEl = document.getElementById('ide-chat-messages');
+  const ideChatEmoteTrayEl = document.getElementById('ide-chat-emote-tray');
+  const ideChatEmoteTabsEl = document.getElementById('ide-chat-emote-tabs');
+  const ideChatEmoteGridEl = document.getElementById('ide-chat-emote-grid');
+  const ideChatInputEl = document.getElementById('ide-chat-input');
+  const btnIdeChatSendEl = document.getElementById('btn-ide-chat-send');
+  const btnIdeToggleChatEl = document.getElementById('btn-ide-toggle-chat');
+  const btnIdeStickerModeEl = document.getElementById('btn-ide-sticker-mode');
+  const btnIdeToggleEmotesEl = document.getElementById('btn-ide-toggle-emotes');
+
   const chatState = {
     open: false,
     stickerTrayOpen: false,
@@ -3615,6 +3634,160 @@
     unread: 0
   };
   const seenChatIds = new Set();
+  const chatHistoryCache = [];
+
+  // F2 隱蔽聊天狀態：預設「純文字模式」（不顯示任何貼圖圖片），可隨時一鍵切換
+  let ideChatOpen = true;
+  let ideChatEmotesOpen = false;
+  let ideChatActiveTab = 'quick';
+  let ideChatUnread = 0;
+  let ideChatShowStickerImgs = (() => {
+    try { return localStorage.getItem('bpc_ide_chat_img_mode') === '1'; } catch { return false; }
+  })();
+
+  function updateIdeChatToggleLabel() {
+    if (!btnIdeToggleChatEl) return;
+    btnIdeToggleChatEl.classList.toggle('active', ideChatOpen);
+    btnIdeToggleChatEl.textContent = ideChatUnread > 0 && !ideChatOpen
+      ? `💬 Channel (+${ideChatUnread > 99 ? '99' : ideChatUnread})`
+      : '💬 Channel';
+  }
+
+  function updateIdeStickerModeLabel() {
+    if (!btnIdeStickerModeEl) return;
+    btnIdeStickerModeEl.classList.toggle('is-img', ideChatShowStickerImgs);
+    btnIdeStickerModeEl.textContent = ideChatShowStickerImgs
+      ? 'Stickers: Mini-Img'
+      : 'Stickers: Text-Only';
+  }
+
+  function renderIdeChatEmoteTabs() {
+    if (!ideChatEmoteTabsEl) return;
+    const tabs = [
+      { id: 'quick', label: 'Quick' },
+      { id: 'miku', label: 'Miku' },
+      { id: 'yumeko', label: 'Yumeko' },
+      { id: 'remilia', label: 'Remilia' }
+    ];
+    ideChatEmoteTabsEl.innerHTML = '';
+    for (const tab of tabs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ide-emote-tab ${ideChatActiveTab === tab.id ? 'active' : ''}`;
+      btn.textContent = tab.label;
+      btn.addEventListener('click', () => {
+        ideChatActiveTab = tab.id;
+        renderIdeChatEmoteTabs();
+        renderIdeChatEmoteGrid();
+      });
+      ideChatEmoteTabsEl.appendChild(btn);
+    }
+  }
+
+  function renderIdeChatEmoteGrid() {
+    if (!ideChatEmoteGridEl) return;
+    ideChatEmoteGridEl.innerHTML = '';
+
+    if (ideChatActiveTab === 'quick') {
+      for (const q of QUICK_EMOTES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ide-emote-btn text-only';
+        btn.textContent = q.text;
+        btn.addEventListener('click', () => {
+          sendMsg({ type: 'chat_send', text: q.text });
+          ideChatEmotesOpen = false;
+          if (ideChatEmoteTrayEl) ideChatEmoteTrayEl.classList.add('hidden');
+          if (btnIdeToggleEmotesEl) btnIdeToggleEmotesEl.classList.remove('active');
+        });
+        ideChatEmoteGridEl.appendChild(btn);
+      }
+      return;
+    }
+
+    const list = CHAT_STICKERS.filter((st) => st.charId === ideChatActiveTab);
+    for (const st of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ide-emote-btn ${ideChatShowStickerImgs ? 'with-img' : 'text-only'}`;
+      btn.title = ideChatShowStickerImgs
+        ? `Send sticker: ${st.name}`
+        : `Send sticker (text-only stealth view): ${st.name}`;
+      if (ideChatShowStickerImgs) {
+        btn.innerHTML = `
+          <img class="ide-emote-thumb" src="${st.src}" alt="${escapeHtml(st.caption)}" decoding="async" referrerpolicy="no-referrer" />
+          <span>${escapeHtml(st.caption)}</span>
+        `;
+        attachSafeImgFallback(btn.querySelector('img'), getGuideFallbackSvg(st.charId));
+      } else {
+        btn.textContent = `[${st.caption}]`;
+      }
+      btn.addEventListener('click', () => {
+        sendMsg({ type: 'chat_send', stickerId: st.id });
+        ideChatEmotesOpen = false;
+        if (ideChatEmoteTrayEl) ideChatEmoteTrayEl.classList.add('hidden');
+        if (btnIdeToggleEmotesEl) btnIdeToggleEmotesEl.classList.remove('active');
+      });
+      ideChatEmoteGridEl.appendChild(btn);
+    }
+  }
+
+  function renderIdeChatMessages() {
+    if (!ideChatMessagesEl) return;
+    if (chatHistoryCache.length === 0) {
+      ideChatMessagesEl.innerHTML = '<div class="ide-chat-line muted">[INFO] Team channel connected. Type below or click [+] for macros/emotes.</div>';
+      return;
+    }
+
+    ideChatMessagesEl.innerHTML = '';
+    for (const chatMsg of chatHistoryCache) {
+      const line = document.createElement('div');
+      const ts = formatChatTime(chatMsg.ts);
+
+      if (chatMsg.system) {
+        line.className = 'ide-chat-line sys';
+        line.innerHTML = `<span class="ide-chat-ts">[${escapeHtml(ts)}]</span> <span class="ide-chat-sys-tag">[SYS]</span> ${escapeHtml(chatMsg.text || '')}`;
+      } else {
+        const isMe = chatMsg.playerId === myPlayerId;
+        line.className = `ide-chat-line ${isMe ? 'is-me' : ''}`;
+        const sender = escapeHtml(chatMsg.senderName || 'Dev');
+        const sticker = chatMsg.stickerId ? CHAT_STICKER_MAP[chatMsg.stickerId] : null;
+        let contentHtml = '';
+
+        if (sticker) {
+          if (ideChatShowStickerImgs) {
+            contentHtml += `
+              <span class="ide-chat-sticker-inline">
+                <img class="ide-chat-sticker-thumb" src="${sticker.src}" alt="${escapeHtml(sticker.caption)}" decoding="async" referrerpolicy="no-referrer" />
+                <span class="ide-chat-emote-tag">[${escapeHtml(sticker.badge)}: ${escapeHtml(sticker.caption)}]</span>
+              </span>
+            `;
+          } else {
+            contentHtml += `<span class="ide-chat-emote-tag">[Emote: ${escapeHtml(sticker.badge)} / ${escapeHtml(sticker.caption)}]</span>`;
+          }
+        }
+        if (chatMsg.text) {
+          contentHtml += `${sticker ? ' ' : ''}<span class="ide-chat-text">${escapeHtml(chatMsg.text)}</span>`;
+        }
+
+        line.innerHTML = `<span class="ide-chat-ts">[${escapeHtml(ts)}]</span> <span class="ide-chat-user ${isMe ? 'me' : ''}">&lt;${sender}&gt;</span> ${contentHtml}`;
+        if (sticker && ideChatShowStickerImgs) {
+          const img = line.querySelector('img');
+          if (img) attachSafeImgFallback(img, getGuideFallbackSvg(sticker.charId));
+        }
+      }
+      ideChatMessagesEl.appendChild(line);
+    }
+    ideChatMessagesEl.scrollTop = ideChatMessagesEl.scrollHeight;
+  }
+
+  function sendIdeChatInput() {
+    if (!ideChatInputEl) return;
+    const text = ideChatInputEl.value.trim();
+    if (!text) return;
+    sendMsg({ type: 'chat_send', text });
+    ideChatInputEl.value = '';
+  }
 
   function formatChatTime(ts) {
     try {
@@ -3817,13 +3990,27 @@
       }
 
       chatMessagesEl.appendChild(row);
+    }
 
-      if (!options.isHistory && !chatState.open && !isMe) {
+    chatHistoryCache.push(chatMsg);
+    while (chatHistoryCache.length > 80) chatHistoryCache.shift();
+
+    if (!options.isHistory && !chatMsg.system) {
+      const isMe = chatMsg.playerId === myPlayerId;
+      if (workModeOpen) {
+        if (!ideChatOpen && !isMe) {
+          ideChatUnread += 1;
+          updateIdeChatToggleLabel();
+        }
+        renderIdeChatMessages();
+      } else if (!chatState.open && !isMe) {
         chatState.unread += 1;
         updateChatUnreadUI();
         spawnChatLiveToast(chatMsg);
         playSfx('chat_ping');
       }
+    } else if (workModeOpen) {
+      renderIdeChatMessages();
     }
 
     // 控制 DOM 節點上限維持輕量
@@ -3835,9 +4022,13 @@
 
   function initRoomChatSession(roomCode, history) {
     seenChatIds.clear();
+    chatHistoryCache.length = 0;
     chatState.unread = 0;
+    ideChatUnread = 0;
     updateChatUnreadUI();
+    updateIdeChatToggleLabel();
     if (chatRoomTagEl) chatRoomTagEl.textContent = roomCode || 'TEST01';
+    if (ideChatRoomEl) ideChatRoomEl.textContent = `#${roomCode || 'TEST01'}`;
     if (chatDockEl) chatDockEl.classList.remove('hidden');
     if (chatLiveToastEl) chatLiveToastEl.innerHTML = '';
     if (chatMessagesEl) {
@@ -3846,6 +4037,7 @@
     for (const item of history || []) {
       appendChatMessage(item, { isHistory: true });
     }
+    renderIdeChatMessages();
   }
 
   function sendChatTextInput() {
@@ -3882,6 +4074,56 @@
       if (e.key === 'Enter' && !e.isComposing) {
         e.preventDefault();
         sendChatTextInput();
+      }
+    });
+  }
+
+  // F2 隱蔽聊天頻道事件綁定
+  updateIdeChatToggleLabel();
+  updateIdeStickerModeLabel();
+  renderIdeChatEmoteTabs();
+  renderIdeChatEmoteGrid();
+
+  if (btnIdeToggleChatEl) {
+    btnIdeToggleChatEl.addEventListener('click', () => {
+      ideChatOpen = !ideChatOpen;
+      if (ideWorkspaceEl) ideWorkspaceEl.classList.toggle('chat-collapsed', !ideChatOpen);
+      if (ideChatSidebarEl) ideChatSidebarEl.classList.toggle('hidden', !ideChatOpen);
+      if (ideChatOpen) {
+        ideChatUnread = 0;
+        renderIdeChatMessages();
+      }
+      updateIdeChatToggleLabel();
+    });
+  }
+  if (btnIdeStickerModeEl) {
+    btnIdeStickerModeEl.addEventListener('click', () => {
+      ideChatShowStickerImgs = !ideChatShowStickerImgs;
+      try { localStorage.setItem('bpc_ide_chat_img_mode', ideChatShowStickerImgs ? '1' : '0'); } catch {}
+      updateIdeStickerModeLabel();
+      renderIdeChatMessages();
+      renderIdeChatEmoteGrid();
+    });
+  }
+  if (btnIdeToggleEmotesEl) {
+    btnIdeToggleEmotesEl.addEventListener('click', () => {
+      ideChatEmotesOpen = !ideChatEmotesOpen;
+      if (ideChatEmoteTrayEl) ideChatEmoteTrayEl.classList.toggle('hidden', !ideChatEmotesOpen);
+      btnIdeToggleEmotesEl.classList.toggle('active', ideChatEmotesOpen);
+      if (ideChatEmotesOpen) {
+        renderIdeChatEmoteTabs();
+        renderIdeChatEmoteGrid();
+      }
+    });
+  }
+  if (btnIdeChatSendEl) {
+    btnIdeChatSendEl.addEventListener('click', sendIdeChatInput);
+  }
+  if (ideChatInputEl) {
+    ideChatInputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        sendIdeChatInput();
       }
     });
   }

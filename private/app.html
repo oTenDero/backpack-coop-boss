@@ -566,13 +566,14 @@
       </div>
       <div class="ide-menu-center">RuntimeBenchmarkLab.sln — Microsoft Visual Studio (Debugging)</div>
       <div class="ide-menu-right">
+        <button id="btn-ide-toggle-chat" type="button" class="ide-tool-btn active" title="展開／收合團隊聊天頻道 (Live Share)">💬 Channel</button>
         <button id="btn-work-pause" type="button" class="ide-tool-btn" title="Space 暫停／繼續">▶ Pause (Space)</button>
         <button id="btn-work-next-stage" type="button" class="ide-tool-btn hidden">⏭ Next Bench</button>
         <button id="btn-exit-work-mode" type="button" class="ide-exit-btn" data-toggle-work-mode title="返回完整視覺介面 (F2 / Shift+W)">Restore View (F2)</button>
       </div>
     </div>
 
-    <div class="ide-workspace">
+    <div id="ide-workspace" class="ide-workspace">
       <!-- 左側 Solution Explorer 檔案樹 -->
       <aside class="ide-sidebar">
         <div class="ide-sidebar-title">SOLUTION EXPLORER</div>
@@ -618,6 +619,33 @@
           <div id="ide-terminal-log" class="ide-terminal-log" role="log"></div>
         </div>
       </div>
+
+      <!-- 右側隱蔽版團隊聊天頻道（Visual Studio Live Share 風格，預設純文字顯示貼圖，可自由切換） -->
+      <aside id="ide-chat-sidebar" class="ide-chat-sidebar" aria-label="Live Share Team Channel">
+        <div class="ide-chat-header">
+          <div class="ide-chat-title">
+            <span class="ide-sidebar-title">LIVE SHARE</span>
+            <span id="ide-chat-room" class="ide-chat-room">#TEST01</span>
+          </div>
+          <button id="btn-ide-sticker-mode" type="button" class="ide-mini-toggle" title="切換表情貼圖顯示方式：純文字（最隱蔽）或縮圖預覽">Stickers: Text-Only</button>
+        </div>
+
+        <div id="ide-chat-messages" class="ide-chat-messages" role="log" aria-live="polite">
+          <div class="ide-chat-line muted">[INFO] Team channel standby. Join a test group to sync messages.</div>
+        </div>
+
+        <div id="ide-chat-emote-tray" class="ide-chat-emote-tray hidden" aria-label="Stealth Emote &amp; Macro Picker">
+          <div id="ide-chat-emote-tabs" class="ide-chat-emote-tabs" role="tablist"></div>
+          <div id="ide-chat-emote-grid" class="ide-chat-emote-grid"></div>
+        </div>
+
+        <div class="ide-chat-input-bar">
+          <button id="btn-ide-toggle-emotes" type="button" class="ide-chat-emote-toggle" title="展開／收合貼圖與快捷語（純文字模式發送亦會於隊友端顯示完整貼圖）">[+]</button>
+          <span class="ide-chat-prompt" aria-hidden="true">&gt;</span>
+          <input id="ide-chat-input" class="ide-chat-input" type="text" maxlength="140" placeholder="Send note to channel..." autocomplete="off" />
+          <button id="btn-ide-chat-send" type="button" class="ide-chat-send-btn">Send</button>
+        </div>
+      </aside>
     </div>
 
     <div class="ide-statusbar">
