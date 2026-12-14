@@ -832,11 +832,57 @@
     }
   };
 
+  // 擴充芙蘭與靈夢的情境指引，讓統合後的 5 位主戰角色全員具備完整戰術台詞
+  const EXTRA_FIGHTER_GUIDES = {
+    flandre: {
+      id: 'flandre',
+      name: '芙蘭・紅魔二小姐',
+      shortName: '芙蘭',
+      badge: '💎 七彩晶翼',
+      lobbyTip: '一起來把 Boss 捏碎吧♪ 多擺幾件暴擊與爆發核心，等【禁忌・四重存在】全開超壯觀的喔！',
+      idleTips: [
+        '芙蘭悄悄告訴你♪ 商店升等越高，史詩跟傳說裝備的出現率就越亮晶晶喔💎',
+        '右鍵或按 L 可以把心愛的神裝鎖起來，就不會被混沌星塵不小心轉掉啦🔥',
+        '記得升級【血量上限 +50】喔～有了足夠血池，15% 穿盾傷害才不會把我們嚇到！'
+      ],
+      reactions: {
+        boss_charging: { mood: 'alert', tag: '🔥 大招來了', text: '哇！Boss 在蓄力超大煙火！快全火力捏碎蓄力條，不然會很痛喔！' },
+        low_hp:        { mood: 'alert', tag: '💗 血線危險', text: '快沒血啦！快補護盾跟回血藥水，不要讓芙蘭輸掉嘛～' },
+        stamina_panting: { mood: 'alert', tag: '💦 喘不過氣', text: '武器太重喘氣啦！放點【減耗飾品／體力藥水】就能繼續狂砍喔♪' },
+        boss_low_hp:   { mood: 'hype', tag: '💎 終結收尾', text: 'Boss 快撐不住啦♪ 全力轟炸、順便把傳說神裝都捏出來吧！' },
+        coop_triggered: { mood: 'hype', tag: '🌈 七彩連攜', text: '砰的一聲超漂亮♪ 剛剛的【團隊連攜】煙火好棒喔！' },
+        paused:        { mood: 'calm', tag: '⏸️ 慢慢擺陣', text: '暫停中♪ 按 R 或右鍵旋轉裝備，把星號通通貼在一起吧！' },
+        victory:       { mood: 'hype', tag: '🎉 大獲全勝', text: '耶～全部捏碎囉♪ 快點下一關找更耐打的玩具吧！' }
+      }
+    },
+    reimu: {
+      id: 'reimu',
+      name: '靈夢・樂園紅白巫女',
+      shortName: '靈夢',
+      badge: '☯ 夢想封印',
+      lobbyTip: '呼…又是異變嗎？先把防禦與回體配穩，再靠【團隊連攜】一口氣解決收工吧。',
+      idleTips: [
+        '提醒一下，護盾最多抵擋 85% 傷害，記得備點治療或【回生】抵銷剩下 15% 漏傷喔。',
+        '點開右上角「📜 戰報」可以分頁看每把武器的個別 DPS 與受擊紀錄，調陣最準確！',
+        '記得按 F2 或點「💻 工作偽裝」就能瞬間切換成程式測試文字介面喔。'
+      ],
+      reactions: {
+        boss_charging: { mood: 'alert', tag: '☯ 結界警戒', text: 'Boss 蓄力中！集中火力打斷它，順便賺一點賞金香油錢吧！' },
+        low_hp:        { mood: 'alert', tag: '🩸 血量危急', text: '血量見底了！快開【回生】或補護盾穩住，別在這裡倒下！' },
+        stamina_panting: { mood: 'alert', tag: '😮‍💨 靈力不足', text: '武器擺太多會體力透支喘氣，快補【體力藥水】或【減耗飾品】！' },
+        boss_low_hp:   { mood: 'hype', tag: '🎴 異變尾聲', text: '快解決了！趁現在把核心裝備淬鍊起來，一口氣收尾喝茶去～' },
+        coop_triggered: { mood: 'hype', tag: '🌸 大結界共鳴', text: '漂亮！【團隊連攜】完美展開，這波異變差不多結束了！' },
+        paused:        { mood: 'calm', tag: '⏸️ 整理陣型', text: '暫停中。慢慢把武器與輔助星號對齊，按 Space 就能繼續戰鬥。' },
+        victory:       { mood: 'hype', tag: '🍵 異變解決', text: '辛苦了～記得投點香油錢，準備好就前往下一關吧！' }
+      }
+    }
+  };
+
   /**
-   * 依據當下戰況／畫面狀態，為選定的看板指引角色回傳最貼切的即時提示與情緒標籤
+   * 依據當下戰況／畫面狀態，為選定的主戰／指引角色回傳最貼切的即時提示與情緒標籤
    */
   function pickCompanionTip(guideId, context = {}) {
-    const guide = ANIME_TRIO_GUIDES[guideId] || ANIME_TRIO_GUIDES.miku;
+    const guide = ANIME_TRIO_GUIDES[guideId] || EXTRA_FIGHTER_GUIDES[guideId] || ANIME_TRIO_GUIDES.miku;
     const {
       screen = 'battle',
       bossCharging = false,

@@ -985,6 +985,33 @@ test('7-Class Overhaul: 85% shield leak, uncapped shield & 80% detonation, Boss 
   assert.equal(sacFloor.nextHp, 32);
 });
 
+test('In-game Changelog history (newest-first) and unified 5-fighter tactical tips (incl. Flandre & Reimu)', () => {
+  const { CHANGELOG_ENTRIES, getLatestChangelog } = require('./changelog');
+  const { pickCompanionTip } = require('./gameRules');
+
+  assert.ok(Array.isArray(CHANGELOG_ENTRIES) && CHANGELOG_ENTRIES.length >= 6, 'must preserve multi-version history');
+  assert.equal(CHANGELOG_ENTRIES[0].version, 'v2.7', 'newest version must be listed first');
+  assert.equal(getLatestChangelog().version, 'v2.7');
+
+  // Verify strictly descending semantic versions
+  const parseVer = (v) => String(v).replace(/^v/, '').split('.').map(Number);
+  for (let i = 1; i < CHANGELOG_ENTRIES.length; i++) {
+    const [aMaj, aMin] = parseVer(CHANGELOG_ENTRIES[i - 1].version);
+    const [bMaj, bMin] = parseVer(CHANGELOG_ENTRIES[i].version);
+    assert.ok(aMaj > bMaj || (aMaj === bMaj && aMin > bMin), `Expected descending versions at index ${i}`);
+    assert.ok(Array.isArray(CHANGELOG_ENTRIES[i].items) && CHANGELOG_ENTRIES[i].items.length > 0);
+  }
+
+  // Unified tactical guide works for all 5 main fighters including Flandre & Reimu
+  const flanTip = pickCompanionTip('flandre', { screen: 'battle', idleIndex: 0 });
+  assert.ok(flanTip.text.length > 5 && flanTip.tag.length > 0, 'Flandre must return battle tip');
+
+  const reimuTip = pickCompanionTip('reimu', { screen: 'battle', bossCharging: true });
+  assert.equal(reimuTip.mood, 'alert');
+  assert.ok(reimuTip.text.includes('夢想封印') || reimuTip.text.includes('蓄力'), 'Reimu must react to boss charging');
+});
+
+
 
 
 

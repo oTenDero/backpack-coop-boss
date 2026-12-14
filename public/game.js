@@ -211,6 +211,7 @@
   const boardStickerDirector = createBoardStickerDirector();
 
   let mainFighterReady = false;
+  let workModeOpen = false;
 
   function applyVfxLevel(nextLevel) {
     vfxLevel = normalizeVfxLevel(nextLevel);
@@ -232,7 +233,9 @@
     const mfDock = document.getElementById('main-fighter-dock');
     if (mfDock) {
       mfDock.classList.toggle('vfx-calm', vfxLevel === 0);
-      if (mainFighterReady) syncMainFighterParticles();
+      if (mainFighterReady && fighterStageAnimator) {
+        fighterStageAnimator.setCalmMode(vfxLevel === 0);
+      }
     }
   }
   applyVfxLevel(vfxLevel);
@@ -2222,6 +2225,9 @@
         }
       }
     }
+    if (workModeOpen) {
+      renderWorkModeOverlay(false);
+    }
 
     // 玩家各自獨立 DPS 排行條（左側色條對應主棋盤裝備外框顏色）
     if (dpsPlayersStripEl) {
@@ -2962,45 +2968,38 @@
   }
 
   // === 人氣角色互動指引系統（初音 / 夢子 / 東方蕾米） ===
-  let activeGuideId = 'miku';
+  // === 統合主戰角色動態舞台（60fps 獨立骨架動畫＋5 位角色戰術指引） ===
   let guideIdleTipIdx = 0;
   let recentCoopReactionUntil = 0;
   let lastBattleGuideSig = '';
 
-  const lobbyGuideBannerEl = document.getElementById('lobby-guide-banner');
-  const lobbyGuideAvatarEl = document.getElementById('lobby-guide-avatar');
-  const lobbyGuideParticlesEl = document.getElementById('lobby-guide-particles');
-  const lobbyGuideNameEl = document.getElementById('lobby-guide-name');
-  const lobbyGuideBadgeEl = document.getElementById('lobby-guide-badge');
-  const lobbyGuideTipEl = document.getElementById('lobby-guide-tip');
-  const lobbyGuideItemsEl = document.getElementById('lobby-guide-items');
-
-  const battleGuideDockEl = document.getElementById('battle-guide-dock');
-  const battleGuideAvatarEl = document.getElementById('battle-guide-avatar');
-  const battleGuideParticlesEl = document.getElementById('battle-guide-particles');
-  const battleGuideNameEl = document.getElementById('battle-guide-name');
+  const mainFighterDockEl = document.getElementById('main-fighter-dock');
+  const mainFighterStageEl = document.getElementById('main-fighter-stage');
+  const mainFighterCanvasEl = document.getElementById('main-fighter-canvas');
+  const mainFighterImgEl = document.getElementById('main-fighter-img');
+  const mainFighterSpeechEl = document.getElementById('main-fighter-speech');
+  const mainFighterNameEl = document.getElementById('main-fighter-name');
+  const mainFighterRoleEl = document.getElementById('main-fighter-role');
+  const mainFighterStateLabelEl = document.getElementById('main-fighter-state-label');
   const battleGuideTagEl = document.getElementById('battle-guide-tag');
   const battleGuideTextEl = document.getElementById('battle-guide-text');
-  const battleGuideStageEl = document.getElementById('battle-guide-stage');
-  const btnToggleBattleGuide = document.getElementById('btn-toggle-battle-guide');
+  const btnToggleMainFighter = document.getElementById('btn-toggle-main-fighter');
   const btnGuideNextTip = document.getElementById('btn-guide-next-tip');
-  const btnGuideViewItems = document.getElementById('btn-guide-view-items');
+  const btnFighterDemoAction = document.getElementById('btn-fighter-demo-action');
+  const btnFighterViewItems = document.getElementById('btn-fighter-view-items');
   const compendiumTrioRowEl = document.getElementById('compendium-trio-row');
 
-  // 為頁面上所有角色立繪掛載防破圖備援
+  const fighterStageAnimator = window.FighterStageAnimator
+    ? window.FighterStageAnimator.createFighterStageAnimator(mainFighterCanvasEl)
+    : null;
+
+  // 為頁面上剩餘角色立繪掛載防破圖備援
   for (const img of document.querySelectorAll('img[data-guide-img]')) {
     const gid = img.dataset.guideImg;
     if (GENERATED_ASSETS.guides && GENERATED_ASSETS.guides[gid]) {
       img.src = GENERATED_ASSETS.guides[gid];
     }
     attachSafeImgFallback(img, getGuideFallbackSvg(gid));
-  }
-
-  function renderGuideParticles(containerEl, particles) {
-    if (!containerEl) return;
-    containerEl.innerHTML = (particles || ['✦', '♪', '✦'])
-      .map((ch) => `<span>${escapeHtml(ch)}</span>`)
-      .join('');
   }
 
   function syncCompendiumTrioChips() {
@@ -3036,110 +3035,6 @@
     openCompendium('all');
   }
 
-  function triggerGuideBounce() {
-    if (!battleGuideDockEl) return;
-    battleGuideDockEl.classList.remove('pop-react');
-    void battleGuideDockEl.offsetWidth;
-    battleGuideDockEl.classList.add('pop-react');
-  }
-
-  function renderLobbyGuide() {
-    const g = ANIME_TRIO_GUIDES[activeGuideId] || ANIME_TRIO_GUIDES.miku;
-    const tip = pickCompanionTip(g.id, { screen: 'lobby' });
-    if (lobbyGuideBannerEl) lobbyGuideBannerEl.dataset.guide = g.id;
-    if (lobbyGuideAvatarEl) {
-      lobbyGuideAvatarEl.dataset.fallbackApplied = '';
-      lobbyGuideAvatarEl.src = GENERATED_ASSETS.guides[g.id];
-      attachSafeImgFallback(lobbyGuideAvatarEl, getGuideFallbackSvg(g.id));
-    }
-    renderGuideParticles(lobbyGuideParticlesEl, g.particles);
-    if (lobbyGuideNameEl) lobbyGuideNameEl.textContent = g.name;
-    if (lobbyGuideBadgeEl) lobbyGuideBadgeEl.textContent = g.badge;
-    if (lobbyGuideTipEl) lobbyGuideTipEl.innerHTML = highlightKeywordsHtml(tip.text);
-    if (lobbyGuideItemsEl) {
-      lobbyGuideItemsEl.innerHTML = g.signatureItemKeys
-        .map((k) => {
-          const it = ITEM_DEFS[k];
-          if (!it) return '';
-          return `<button type="button" class="guide-item-chip rarity-${it.rarity}" data-item-jump="${escapeHtml(it.name)}">${it.typeIcon || '✨'} ${escapeHtml(it.name)}</button>`;
-        })
-        .join('');
-    }
-  }
-
-  function updateBattleGuide(force = false) {
-    if (!battleGuideDockEl) return;
-    const g = ANIME_TRIO_GUIDES[activeGuideId] || ANIME_TRIO_GUIDES.miku;
-    const now = performance.now();
-    const ctxData = {
-      screen: 'battle',
-      bossCharging: Boolean(gameState && gameState.boss && gameState.boss.charging),
-      teamHpPct: gameState && gameState.team && gameState.team.maxHp > 0
-        ? (gameState.team.hp / gameState.team.maxHp) * 100
-        : 100,
-      pantingCount: gameState && gameState.staminaProfile ? (gameState.staminaProfile.pantingCount || 0) : 0,
-      bossHpPct: gameState && gameState.boss && gameState.boss.maxHp > 0
-        ? (gameState.boss.hp / gameState.boss.maxHp) * 100
-        : 100,
-      recentCoop: now < recentCoopReactionUntil,
-      paused: Boolean(gameState && gameState.paused),
-      victory: Boolean(gameState && gameState.status === 'victory'),
-      tipIndex: guideIdleTipIdx
-    };
-    const tip = pickCompanionTip(g.id, ctxData);
-    const sig = `${g.id}|${tip.mood}|${tip.tag}|${tip.text}`;
-    if (!force && sig === lastBattleGuideSig) return;
-    const changedReaction = lastBattleGuideSig !== '' && sig !== lastBattleGuideSig;
-    lastBattleGuideSig = sig;
-
-    battleGuideDockEl.dataset.guide = g.id;
-    battleGuideDockEl.dataset.mood = tip.mood;
-    if (battleGuideAvatarEl && battleGuideAvatarEl.dataset.currentGuide !== g.id) {
-      battleGuideAvatarEl.dataset.currentGuide = g.id;
-      battleGuideAvatarEl.dataset.fallbackApplied = '';
-      battleGuideAvatarEl.src = GENERATED_ASSETS.guides[g.id];
-      attachSafeImgFallback(battleGuideAvatarEl, getGuideFallbackSvg(g.id));
-      renderGuideParticles(battleGuideParticlesEl, g.particles);
-    }
-    if (battleGuideNameEl) battleGuideNameEl.textContent = g.name;
-    if (battleGuideTagEl) battleGuideTagEl.textContent = tip.tag;
-    if (battleGuideTextEl) battleGuideTextEl.innerHTML = highlightKeywordsHtml(tip.text);
-    if (changedReaction) triggerGuideBounce();
-  }
-
-  function selectGuide(guideId) {
-    if (!ANIME_TRIO_GUIDES[guideId]) return;
-    activeGuideId = guideId;
-    for (const btn of document.querySelectorAll('[data-guide-select]')) {
-      btn.classList.toggle('active', btn.dataset.guideSelect === guideId);
-    }
-    renderLobbyGuide();
-    updateBattleGuide(true);
-    triggerGuideBounce();
-  }
-
-  // 綁定所有指引切換按鈕（大廳＋戰鬥中同步）
-  for (const btn of document.querySelectorAll('[data-guide-select]')) {
-    btn.addEventListener('click', () => selectGuide(btn.dataset.guideSelect));
-  }
-  // 登入頁角色快捷卡：點擊直接以該角色主題開啟圖鑑
-  for (const card of document.querySelectorAll('[data-guide-jump]')) {
-    card.addEventListener('click', () => {
-      const gid = card.dataset.guideJump;
-      const g = ANIME_TRIO_GUIDES[gid];
-      if (!g) return;
-      selectGuide(gid);
-      openCompendiumWithQuery(g.searchKeyword);
-    });
-  }
-  // 大廳專屬裝備快捷點擊
-  if (lobbyGuideItemsEl) {
-    lobbyGuideItemsEl.addEventListener('click', (e) => {
-      const chip = e.target.closest('[data-item-jump]');
-      if (!chip) return;
-      openCompendiumWithQuery(chip.dataset.itemJump);
-    });
-  }
   // 圖鑑內角色主題快捷按鈕（初音 / 夢子 / 蕾米 / 芙蘭 / 靈夢）
   if (compendiumTrioRowEl) {
     compendiumTrioRowEl.addEventListener('click', (e) => {
@@ -3152,51 +3047,6 @@
       openCompendiumWithQuery(nextQ);
     });
   }
-  // 戰鬥中看板娘互動按鈕
-  if (btnToggleBattleGuide && battleGuideDockEl) {
-    btnToggleBattleGuide.addEventListener('click', () => {
-      const isCollapsed = battleGuideDockEl.classList.toggle('collapsed');
-      btnToggleBattleGuide.textContent = isCollapsed ? '＋' : '−';
-      btnToggleBattleGuide.title = isCollapsed ? '展開指引' : '收合指引';
-    });
-  }
-  const cycleNextTip = () => {
-    guideIdleTipIdx = (guideIdleTipIdx + 1) % 3;
-    recentCoopReactionUntil = 0;
-    updateBattleGuide(true);
-    triggerGuideBounce();
-  };
-  if (btnGuideNextTip) btnGuideNextTip.addEventListener('click', cycleNextTip);
-  if (battleGuideStageEl) battleGuideStageEl.addEventListener('click', cycleNextTip);
-  if (btnGuideViewItems) {
-    btnGuideViewItems.addEventListener('click', () => {
-      const g = ANIME_TRIO_GUIDES[activeGuideId] || ANIME_TRIO_GUIDES.miku;
-      openCompendiumWithQuery(g.searchKeyword);
-    });
-  }
-
-  // 每 14 秒在和平狀態輕柔輪播下一則實用戰術小指引
-  setInterval(() => {
-    if (gameState && gameState.status === 'playing' && !gameState.paused) {
-      guideIdleTipIdx = (guideIdleTipIdx + 1) % 3;
-      updateBattleGuide(false);
-    }
-  }, 14000);
-
-  selectGuide('miku');
-
-  // === 棋盤左側：可選主戰角色動態舞台（初音 / 夢子 / 蕾米 / 芙蘭 / 靈夢） ===
-  const mainFighterDockEl = document.getElementById('main-fighter-dock');
-  const mainFighterStageEl = document.getElementById('main-fighter-stage');
-  const mainFighterImgEl = document.getElementById('main-fighter-img');
-  const mainFighterParticlesEl = document.getElementById('main-fighter-particles');
-  const mainFighterSpeechEl = document.getElementById('main-fighter-speech');
-  const mainFighterNameEl = document.getElementById('main-fighter-name');
-  const mainFighterRoleEl = document.getElementById('main-fighter-role');
-  const mainFighterStateLabelEl = document.getElementById('main-fighter-state-label');
-  const btnToggleMainFighter = document.getElementById('btn-toggle-main-fighter');
-  const btnFighterDemoAction = document.getElementById('btn-fighter-demo-action');
-  const btnFighterViewItems = document.getElementById('btn-fighter-view-items');
 
   const FIGHTER_ACTION_LABELS = {
     idle: '待機蓄勢',
@@ -3221,25 +3071,31 @@
   let mainFighterResetTimer = null;
   let mainFighterSpeechTimer = null;
 
-  function syncMainFighterParticles() {
-    if (!mainFighterParticlesEl) return;
-    if (vfxLevel === 0) {
-      mainFighterParticlesEl.innerHTML = '';
-      return;
-    }
-    const fighter = MAIN_FIGHTERS[selectedMainFighterId] || MAIN_FIGHTERS.miku;
-    const symbols = fighter.particles || ['✦', '♪', '✦'];
-    const slots = [
-      { left: '12%', bottom: '18%', dur: '2.9s', delay: '0s' },
-      { left: '80%', bottom: '22%', dur: '3.3s', delay: '0.5s' },
-      { left: '26%', bottom: '44%', dur: '2.7s', delay: '1.1s' },
-      { left: '72%', bottom: '52%', dur: '3.1s', delay: '1.6s' },
-      { left: '48%', bottom: '14%', dur: '3.5s', delay: '0.8s' },
-      { left: '86%', bottom: '68%', dur: '2.6s', delay: '2.0s' }
-    ];
-    mainFighterParticlesEl.innerHTML = slots
-      .map((s, i) => `<span class="mf-particle" style="left:${s.left};bottom:${s.bottom};--mf-dur:${s.dur};--mf-delay:${s.delay};">${escapeHtml(symbols[i % symbols.length])}</span>`)
-      .join('');
+  function updateBattleGuide(force = false) {
+    if (!battleGuideTextEl && !battleGuideTagEl) return;
+    const now = performance.now();
+    const ctxData = {
+      screen: 'battle',
+      bossCharging: Boolean(gameState && gameState.boss && gameState.boss.charging),
+      teamHpPct: gameState && gameState.team && gameState.team.maxHp > 0
+        ? (gameState.team.hp / gameState.team.maxHp) * 100
+        : 100,
+      pantingCount: gameState && gameState.staminaProfile ? (gameState.staminaProfile.pantingCount || 0) : 0,
+      bossHpPct: gameState && gameState.boss && gameState.boss.maxHp > 0
+        ? (gameState.boss.hp / gameState.boss.maxHp) * 100
+        : 100,
+      recentCoop: now < recentCoopReactionUntil,
+      paused: Boolean(gameState && gameState.paused),
+      victory: Boolean(gameState && gameState.status === 'victory'),
+      tipIndex: guideIdleTipIdx
+    };
+    const tip = pickCompanionTip(selectedMainFighterId, ctxData);
+    const sig = `${selectedMainFighterId}|${tip.mood}|${tip.tag}|${tip.text}`;
+    if (!force && sig === lastBattleGuideSig) return;
+    lastBattleGuideSig = sig;
+    if (mainFighterDockEl) mainFighterDockEl.dataset.mood = tip.mood || 'happy';
+    if (battleGuideTagEl) battleGuideTagEl.textContent = tip.tag;
+    if (battleGuideTextEl) battleGuideTextEl.innerHTML = highlightKeywordsHtml(tip.text);
   }
 
   function renderMainFighterDock() {
@@ -3257,19 +3113,22 @@
       if (fighterSrc) mainFighterImgEl.src = fighterSrc;
       attachSafeImgFallback(mainFighterImgEl, getFighterFallbackSvg(fighter.id));
     }
+    if (fighterStageAnimator) {
+      fighterStageAnimator.setFighter(fighter.id);
+      fighterStageAnimator.setCalmMode(vfxLevel === 0);
+    }
     for (const btn of mainFighterDockEl.querySelectorAll('[data-fighter-select]')) {
       btn.classList.toggle('active', btn.dataset.fighterSelect === fighter.id);
     }
-    syncMainFighterParticles();
+    updateBattleGuide(true);
   }
 
   function triggerMainFighterAction(eventKind, options = {}) {
-    if (!mainFighterDockEl || mainFighterDockEl.classList.contains('collapsed')) return;
+    if (!mainFighterDockEl || mainFighterDockEl.classList.contains('collapsed') || workModeOpen) return;
     const now = performance.now();
     const res = resolveMainFighterAction(selectedMainFighterId, eventKind);
     const force = Boolean(options.force);
 
-    // 避免普通攻擊/治癒過度頻閃，維持清楚的動作節奏
     if (!force && res.priority <= 1 && now - mainFighterLastLowActionAt < 650) {
       return;
     }
@@ -3284,17 +3143,14 @@
     clearTimeout(mainFighterResetTimer);
     clearTimeout(mainFighterSpeechTimer);
 
-    // 重新觸發 GPU 動畫狀態
-    mainFighterDockEl.dataset.action = 'idle';
-    if (vfxLevel > 0) {
-      void mainFighterDockEl.offsetWidth;
-      mainFighterDockEl.dataset.action = res.action;
+    mainFighterDockEl.dataset.action = res.action;
+    if (fighterStageAnimator) {
+      fighterStageAnimator.triggerAction(res.action, res.durationMs);
     }
     if (mainFighterStateLabelEl) {
       mainFighterStateLabelEl.textContent = FIGHTER_ACTION_LABELS[res.action] || FIGHTER_ACTION_LABELS.attack;
     }
 
-    // 顯示角色短台詞氣泡（低優先度普通攻擊 35% 機率說話避免刷屏，重要招式與點擊必說）
     const showSpeech = force || res.priority >= 2 || Math.random() < 0.38;
     if (mainFighterSpeechEl && showSpeech) {
       mainFighterSpeechEl.textContent = options.customLine || res.line;
@@ -3329,6 +3185,8 @@
   if (btnToggleMainFighter && mainFighterDockEl) {
     btnToggleMainFighter.addEventListener('click', () => {
       const isCollapsed = mainFighterDockEl.classList.toggle('collapsed');
+      const stageRow = mainFighterDockEl.closest('.board-stage-row');
+      if (stageRow) stageRow.classList.toggle('fighter-collapsed', isCollapsed);
       btnToggleMainFighter.textContent = isCollapsed ? '＋' : '−';
       btnToggleMainFighter.title = isCollapsed ? '展開主戰舞台' : '收合主戰舞台';
     });
@@ -3346,6 +3204,14 @@
       }
     });
   }
+  if (btnGuideNextTip) {
+    btnGuideNextTip.addEventListener('click', () => {
+      guideIdleTipIdx = (guideIdleTipIdx + 1) % 3;
+      recentCoopReactionUntil = 0;
+      updateBattleGuide(true);
+      triggerMainFighterAction('poke', { force: true });
+    });
+  }
   if (btnFighterDemoAction) {
     btnFighterDemoAction.addEventListener('click', () => {
       const nextAct = DEMO_ACTION_CYCLE[demoActionIdx % DEMO_ACTION_CYCLE.length];
@@ -3361,8 +3227,365 @@
     });
   }
 
+  // 每 14 秒和平輪播下一則戰術小指引
+  setInterval(() => {
+    if (gameState && gameState.status === 'playing' && !gameState.paused) {
+      guideIdleTipIdx = (guideIdleTipIdx + 1) % 3;
+      updateBattleGuide(false);
+    }
+  }, 14000);
+
   mainFighterReady = true;
   renderMainFighterDock();
+
+  // === 遊戲內改版紀錄彈窗（由新到舊條列歷史異動） ===
+  const changelogModalEl = document.getElementById('changelog-modal');
+  const changelogBackdropEl = document.getElementById('changelog-backdrop');
+  const changelogListEl = document.getElementById('changelog-list');
+  const btnCloseChangelog = document.getElementById('btn-close-changelog');
+
+  function renderChangelogEntries() {
+    if (!changelogListEl) return;
+    const entries = (window.ChangelogData && window.ChangelogData.CHANGELOG_ENTRIES) || [];
+    changelogListEl.innerHTML = entries
+      .map((entry, idx) => `
+        <article class="changelog-entry ${idx === 0 ? 'is-latest' : ''}">
+          <div class="changelog-entry-head">
+            <div class="changelog-ver-group">
+              <span class="changelog-ver-pill">${escapeHtml(entry.version)}</span>
+              <span class="changelog-tag-pill ${idx === 0 ? 'latest' : ''}">${escapeHtml(entry.tag || '更新')}</span>
+              <strong class="changelog-entry-title">${escapeHtml(entry.title)}</strong>
+            </div>
+            <span class="changelog-date">${escapeHtml(entry.date)}</span>
+          </div>
+          <ul class="changelog-bullets">
+            ${(entry.items || []).map((line) => `<li>${highlightKeywordsHtml(line)}</li>`).join('')}
+          </ul>
+        </article>
+      `)
+      .join('');
+  }
+
+  function openChangelogModal() {
+    if (!changelogModalEl) return;
+    renderChangelogEntries();
+    changelogModalEl.classList.remove('hidden');
+  }
+  function closeChangelogModal() {
+    if (!changelogModalEl) return;
+    changelogModalEl.classList.add('hidden');
+  }
+
+  for (const btn of document.querySelectorAll('[data-open-changelog]')) {
+    btn.addEventListener('click', openChangelogModal);
+  }
+  if (btnCloseChangelog) btnCloseChangelog.addEventListener('click', closeChangelogModal);
+  if (changelogBackdropEl) changelogBackdropEl.addEventListener('click', closeChangelogModal);
+
+  // === 一鍵工作偽裝模式（VB.NET 程式碼編輯器＋終端機文字戰鬥） ===
+  const workModeOverlayEl = document.getElementById('work-mode-overlay');
+  const ideEditorPaneEl = document.getElementById('ide-editor-pane');
+  const ideTerminalLogEl = document.getElementById('ide-terminal-log');
+  const ideTerminalSummaryEl = document.getElementById('ide-terminal-summary');
+  const ideActiveFilenameEl = document.getElementById('ide-active-filename');
+  const ideLiveStatusPillEl = document.getElementById('ide-live-status-pill');
+  const btnWorkPauseEl = document.getElementById('btn-work-pause');
+  const btnWorkNextStageEl = document.getElementById('btn-work-next-stage');
+  const ideBtnRefreshEl = document.getElementById('ide-btn-refresh');
+  const ideBtnShopUpEl = document.getElementById('ide-btn-shop-up');
+  const ideBtnHpUpEl = document.getElementById('ide-btn-hp-up');
+  const ideBtnGearUpEl = document.getElementById('ide-btn-gear-up');
+  const ideBtnRouletteEl = document.getElementById('ide-btn-roulette');
+
+  let workModeTab = 'combat';
+  let workModeLogFilter = 'all';
+  let workModeLastRenderAt = 0;
+  let mutedBeforeWorkMode = false;
+
+  const IDE_TAB_NAMES = {
+    combat: 'BenchmarkRunner.vb',
+    store: 'PackageStore.vb',
+    matrix: 'MatrixLayout14x10.vb',
+    changelog: 'CHANGELOG.md'
+  };
+
+  function makeAsciiBar(ratio, width = 16) {
+    const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+    const filled = Math.round(clamped * width);
+    return '[' + '#'.repeat(filled) + '-'.repeat(width - filled) + `] ${Math.round(clamped * 100)}%`;
+  }
+
+  function vbLine(num, htmlCode) {
+    return `<div class="ide-code-line"><span class="ide-ln">${String(num).padStart(2, '0')}</span><span class="ide-src">${htmlCode}</span></div>`;
+  }
+
+  function renderWorkModeTerminal() {
+    if (!ideTerminalLogEl) return;
+    const filtered = combatLogEntries.filter((entry) => {
+      if (workModeLogFilter === 'incoming') return entry.category === 'incoming' || entry.kind === 'boss_hit';
+      if (workModeLogFilter === 'sustain') return entry.category === 'sustain' || entry.kind === 'sustain' || entry.kind === 'shield_decay';
+      if (workModeLogFilter === 'damage') return entry.category === 'damage' || entry.kind === 'damage' || entry.kind === 'coop';
+      return true;
+    });
+    const recent = filtered.slice(-36).reverse();
+    if (recent.length === 0) {
+      ideTerminalLogEl.innerHTML = '<div class="ide-term-line muted">[INFO] Awaiting runtime telemetry stream... Press Space to toggle execution.</div>';
+      return;
+    }
+    ideTerminalLogEl.innerHTML = recent
+      .map((e) => {
+        const ts = typeof e.t === 'number' ? `${e.t.toFixed(1)}s` : '0.0s';
+        const lvl = e.kind === 'boss_hit' ? 'WARN' : e.kind === 'sustain' ? 'MEM ' : e.kind === 'coop' ? 'SYNC' : 'EXEC';
+        const cls = e.kind === 'boss_hit' ? 'warn' : e.kind === 'sustain' ? 'ok' : e.kind === 'coop' ? 'sync' : 'info';
+        const rawTxt = String(e.summary || e.text || '').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim();
+        return `<div class="ide-term-line ${cls}"><span class="ide-term-ts">[${ts}]</span> <span class="ide-term-lvl">[${lvl}]</span> ${escapeHtml(rawTxt)}</div>`;
+      })
+      .join('');
+  }
+
+  function renderWorkModeEditor() {
+    if (!ideEditorPaneEl) return;
+    const lines = [];
+    let ln = 1;
+    const add = (html) => lines.push(vbLine(ln++, html));
+
+    if (workModeTab === 'changelog') {
+      const entries = (window.ChangelogData && window.ChangelogData.CHANGELOG_ENTRIES) || [];
+      add(`<span class="vb-cmt">' ============================================================</span>`);
+      add(`<span class="vb-cmt">'  CHANGELOG.md — Runtime Benchmark Revision History</span>`);
+      add(`<span class="vb-cmt">' ============================================================</span>`);
+      for (const e of entries) {
+        add(`<span class="vb-kw">## ${escapeHtml(e.version)}</span> <span class="vb-str">(${escapeHtml(e.date)})</span> <span class="vb-fn">${escapeHtml(e.title)}</span>`);
+        for (const item of (e.items || [])) {
+          add(`  <span class="vb-cmt">- ${escapeHtml(item)}</span>`);
+        }
+        add('');
+      }
+      ideEditorPaneEl.innerHTML = lines.join('');
+      return;
+    }
+
+    if (!gameState || gameState.status === 'lobby') {
+      add(`<span class="vb-kw">Option Strict On</span>`);
+      add(`<span class="vb-kw">Imports</span> System.Threading.Tasks`);
+      add('');
+      add(`<span class="vb-kw">Module</span> <span class="vb-type">BenchmarkRunner</span>`);
+      add(`  <span class="vb-cmt">' Waiting for test room initialization (Group: ${escapeHtml((gameState && gameState.roomCode) || inputRoom.value || 'TEST01')})</span>`);
+      add(`  <span class="vb-kw">Public Sub</span> <span class="vb-fn">Main</span>()`);
+      add(`    <span class="vb-fn">Console.WriteLine</span>(<span class="vb-str">"RuntimeBenchmarkLab v2.7 ready. Press F2 to restore visual view."</span>)`);
+      add(`  <span class="vb-kw">End Sub</span>`);
+      add(`<span class="vb-kw">End Module</span>`);
+      ideEditorPaneEl.innerHTML = lines.join('');
+      return;
+    }
+
+    const boss = gameState.boss || {};
+    const team = gameState.team || {};
+    const m = gameState.metrics || { dps: 0, hps: 0, sps: 0, totalDamage: 0, byPlayer: [] };
+    const tb = gameState.teamBuffs || {};
+    const bd = gameState.bossDebuffs || {};
+    const sp = gameState.staminaProfile || { weaponCount: 0, estimatedDrainPerSec: 0, estimatedSupplyPerSec: 3.6 };
+
+    if (workModeTab === 'combat') {
+      const bossPct = boss.maxHp > 0 ? boss.hp / boss.maxHp : 0;
+      const hpPct = team.maxHp > 0 ? team.hp / team.maxHp : 0;
+      const stamPct = team.maxStamina > 0 ? team.stamina / team.maxStamina : 0;
+
+      add(`<span class="vb-kw">Option Strict On</span>`);
+      add(`<span class="vb-kw">Module</span> <span class="vb-type">BenchmarkRunner</span> <span class="vb-cmt">' Stage ${boss.stage || 1} | ${gameState.paused ? 'PAUSED' : 'RUNNING'} | t=${Number(gameState.elapsedTime || 0).toFixed(1)}s</span>`);
+      add('');
+      add(`  <span class="vb-cmt">' --- 1. Target Stress Workload (Boss Telemetry) ---</span>`);
+      add(`  <span class="vb-kw">Const</span> TARGET_NODE <span class="vb-kw">As String</span> = <span class="vb-str">"Stage_${boss.stage || 1}_${escapeHtml(boss.name || 'Node')} (Phase ${boss.phase || 1})"</span>`);
+      add(`  <span class="vb-kw">Dim</span> remainingLoad <span class="vb-kw">As Integer</span> = <span class="vb-num">${Math.round(boss.hp || 0)}</span> <span class="vb-cmt">' / ${Math.round(boss.maxHp || 0)} ${makeAsciiBar(bossPct, 18)}</span>`);
+      add(`  <span class="vb-kw">Dim</span> inboundSpike  <span class="vb-kw">As Integer</span> = <span class="vb-num">${boss.attackDamage || 0}</span> <span class="vb-cmt">' Cleanse in ${Math.max(0, Number(boss.cleanseTimer || 0)).toFixed(1)}s${boss.charging ? ` | [ALERT] CHARGE ${Math.round(boss.chargeDamageDone || 0)}/${boss.chargeDamageNeeded || 0}` : ''}</span>`);
+      const debuffStr = Object.entries(bd).filter(([, v]) => v > 0).map(([k, v]) => `${k}=${v}`).join(', ') || 'None';
+      add(`  <span class="vb-kw">Dim</span> targetFlags   <span class="vb-kw">As String</span>  = <span class="vb-str">"${escapeHtml(debuffStr)}"</span>`);
+      add('');
+      add(`  <span class="vb-cmt">' --- 2. Local Cluster Resources (Team HP / Shield / Stamina) ---</span>`);
+      add(`  <span class="vb-kw">Dim</span> heapHealth    <span class="vb-kw">As Integer</span> = <span class="vb-num">${Math.round(team.hp || 0)}</span> <span class="vb-cmt">' / ${Math.round(team.maxHp || 320)} ${makeAsciiBar(hpPct, 18)} (15% leak)</span>`);
+      add(`  <span class="vb-kw">Dim</span> shieldBuffer  <span class="vb-kw">As Integer</span> = <span class="vb-num">${Math.round(team.shield || 0)}</span> <span class="vb-cmt">' Uncapped buffer | ChaosDust=${gameState.chaosDust || 0}/${gameState.chaosDustMax || 10}</span>`);
+      add(`  <span class="vb-kw">Dim</span> threadEnergy  <span class="vb-kw">As Double</span>  = <span class="vb-num">${Number(team.stamina || 0).toFixed(1)}</span> <span class="vb-cmt">' / ${team.maxStamina || 80} ${makeAsciiBar(stamPct, 14)} (Drain ${sp.estimatedDrainPerSec.toFixed(1)}/s | Supply ${sp.estimatedSupplyPerSec.toFixed(1)}/s)</span>`);
+      const buffStr = Object.entries(tb).filter(([, v]) => v > 0).map(([k, v]) => `${k}=${v}`).join(', ') || 'None';
+      add(`  <span class="vb-kw">Dim</span> clusterBuffs  <span class="vb-kw">As String</span>  = <span class="vb-str">"${escapeHtml(buffStr)}"</span>`);
+      if (team.hasBloodmage) {
+        add(`  <span class="vb-kw">Dim</span> failSafeGuard <span class="vb-kw">As String</span>  = <span class="vb-str">"UndyingCD=${Number(team.undyingCooldown || 0).toFixed(0)}s | MissingMult=x${Number(team.missingHpMult || 1).toFixed(2)}"</span>`);
+      }
+      if (Array.isArray(gameState.summons) && gameState.summons.length > 0) {
+        const sStr = gameState.summons.map((u) => `${u.name}(Lv.${u.tier})`).join(', ');
+        add(`  <span class="vb-kw">Dim</span> workerPool    <span class="vb-kw">As String</span>  = <span class="vb-str">"[${gameState.summons.length}/6] ${escapeHtml(sStr)}"</span>`);
+      }
+      add('');
+      add(`  <span class="vb-cmt">' --- 3. Throughput Summary (Player DPS &amp; Personal Gold) ---</span>`);
+      add(`  <span class="vb-kw">Dim</span> personalBudget <span class="vb-kw">As Integer</span> = <span class="vb-num">${meState ? Math.floor(meState.gold || 0) : 0}</span> <span class="vb-cmt">' ShopLv=${meState ? (meState.shopLevel || 0) : 0}/10 | GearLv=${meState ? (meState.upgradeLevel || 0) : 0} | HpLv=${meState ? (meState.hpUpgradeLevel || 0) : 0}</span>`);
+      add(`  <span class="vb-kw">Dim</span> teamMetrics    <span class="vb-kw">As String</span>  = <span class="vb-str">"DPS=${Number(m.dps || 0).toFixed(1)} | HPS=${Number(m.hps || 0).toFixed(1)} | SPS=${Number(m.sps || 0).toFixed(1)} | Total=${Math.round(m.totalDamage || 0)}"</span>`);
+      for (const p of (m.byPlayer || [])) {
+        add(`  <span class="vb-cmt">'   Node[${escapeHtml(p.name)}] -> DPS=${Number(p.dps || 0).toFixed(1)} | Total=${Math.round(p.totalDamage || 0)} (${p.sharePct || 0}%)</span>`);
+      }
+      add(`<span class="vb-kw">End Module</span>`);
+    } else if (workModeTab === 'store') {
+      const gold = meState ? Math.floor(meState.gold || 0) : 0;
+      const shop = (meState && Array.isArray(meState.shop)) ? meState.shop : [];
+      const stash = (meState && Array.isArray(meState.stash)) ? meState.stash : [];
+      add(`<span class="vb-kw">Module</span> <span class="vb-type">PackageStore</span> <span class="vb-cmt">' Budget=${gold}g | AutoReload=${Number(gameState.shopAutoRefreshIn || 0).toFixed(1)}s</span>`);
+      add('');
+      add(`  <span class="vb-cmt">' --- Available Packages (Click [Install] to buy to Stash) ---</span>`);
+      shop.forEach((slot, idx) => {
+        const def = slot && ITEM_DEFS[slot.key];
+        if (!def) return;
+        const canBuy = !slot.bought && gold >= def.cost;
+        const status = slot.bought ? 'INSTALLED' : `${def.cost}g`;
+        const buyBtn = !slot.bought
+          ? `<button type="button" class="ide-inline-btn ${canBuy ? '' : 'disabled'}" data-ide-buy="${idx}">[Install ${def.cost}g]</button>`
+          : `<span class="vb-cmt">[Installed]</span>`;
+        const lockBtn = !slot.bought
+          ? `<button type="button" class="ide-inline-btn" data-ide-lock-shop="${idx}">${slot.locked ? '[Unlock]' : '[Pin]'}</button>`
+          : '';
+        add(`  <span class="vb-kw">Dim</span> pkg_${idx} = <span class="vb-str">"${escapeHtml(def.name)} [${def.rarity.toUpperCase()}] (${status})"</span> ${buyBtn} ${lockBtn}`);
+        add(`    <span class="vb-cmt">' ${escapeHtml(def.desc)}</span>`);
+      });
+      add('');
+      add(`  <span class="vb-cmt">' --- Local Stash Queue (${stash.length}/12) ---</span>`);
+      if (stash.length === 0) {
+        add(`  <span class="vb-cmt">' (Empty — buy items above or switch back via F2 to drag onto 14x10 grid)</span>`);
+      } else {
+        stash.forEach((st) => {
+          const def = ITEM_DEFS[st.key];
+          if (!def) return;
+          const sellBtn = `<button type="button" class="ide-inline-btn warn" data-ide-sell-stash="${escapeHtml(st.id)}">[Dispose +${Math.max(1, Math.floor(def.cost / 2))}g]</button>`;
+          add(`  <span class="vb-kw">Queue.Push</span>(<span class="vb-str">"${escapeHtml(def.name)} [${def.rarity}]"</span>) ${sellBtn}`);
+        });
+      }
+      add(`<span class="vb-kw">End Module</span>`);
+    } else if (workModeTab === 'matrix') {
+      const items = Array.isArray(gameState.boardItems) ? gameState.boardItems : [];
+      add(`<span class="vb-kw">Module</span> <span class="vb-type">MatrixLayout14x10</span> <span class="vb-cmt">' Active Modules=${items.length}</span>`);
+      add('');
+      // 產生精簡 14x10 ASCII 矩陣
+      const grid = Array.from({ length: GRID_ROWS }, () => Array(GRID_COLS).fill('.'));
+      items.forEach((it, idx) => {
+        const mark = it.ownerId === myPlayerId ? String((idx % 9) + 1) : '#';
+        const geom = getRotatedGeometry(it.key, it.rotation || 0);
+        for (const c of geom.cells) {
+          const gx = it.gx + c.x;
+          const gy = it.gy + c.y;
+          if (gx >= 0 && gx < GRID_COLS && gy >= 0 && gy < GRID_ROWS) grid[gy][gx] = mark;
+        }
+      });
+      add(`  <span class="vb-cmt">' Grid Map (1-9 = Local Player, # = Teammate, . = Free Cell):</span>`);
+      grid.forEach((row, r) => {
+        add(`  <span class="vb-cmt">' R${String(r).padStart(2, '0')}: ${row.join(' ')}</span>`);
+      });
+      add('');
+      add(`  <span class="vb-cmt">' Deployed Modules:</span>`);
+      for (const it of items) {
+        const def = ITEM_DEFS[it.key];
+        if (!def) continue;
+        const cdPct = it.effectiveCooldown > 0 ? Math.min(1, (it.cdElapsed || 0) / it.effectiveCooldown) : 1;
+        const lockTag = it.locked ? ' [LOCKED]' : '';
+        const mineTag = it.ownerId === myPlayerId ? 'LOCAL' : 'ALLY ';
+        add(`  <span class="vb-kw">${mineTag}</span> <span class="vb-fn">${escapeHtml(def.name)}</span>${lockTag} <span class="vb-cmt">' @(${it.gx},${it.gy}) ${def.cooldown > 0 ? makeAsciiBar(cdPct, 10) : '[PASSIVE]'}</span>`);
+      }
+      add(`<span class="vb-kw">End Module</span>`);
+    }
+
+    ideEditorPaneEl.innerHTML = lines.join('');
+  }
+
+  function renderWorkModeOverlay(force = false) {
+    if (!workModeOpen || !workModeOverlayEl) return;
+    const now = performance.now();
+    if (!force && now - workModeLastRenderAt < 250) return;
+    workModeLastRenderAt = now;
+
+    if (ideActiveFilenameEl) ideActiveFilenameEl.textContent = IDE_TAB_NAMES[workModeTab] || 'BenchmarkRunner.vb';
+    if (ideLiveStatusPillEl) {
+      const st = !gameState ? 'Idle' : gameState.paused ? 'Paused' : gameState.status === 'victory' ? 'Passed' : 'Running';
+      ideLiveStatusPillEl.textContent = `Status: ${st} | Elapsed: ${gameState ? Number(gameState.elapsedTime || 0).toFixed(1) : '0.0'}s`;
+    }
+    if (btnWorkPauseEl) {
+      btnWorkPauseEl.textContent = (gameState && gameState.paused) ? '▶ Resume (Space)' : '⏸ Pause (Space)';
+    }
+    if (btnWorkNextStageEl) {
+      btnWorkNextStageEl.classList.toggle('hidden', !(gameState && gameState.status === 'victory'));
+    }
+    if (ideTerminalSummaryEl && gameState && gameState.team && gameState.metrics) {
+      ideTerminalSummaryEl.textContent = `DPS: ${Number(gameState.metrics.dps || 0).toFixed(1)} | Buffer: ${Math.round(gameState.team.shield || 0)} | Heap: ${Math.round(gameState.team.hp || 0)}/${Math.round(gameState.team.maxHp || 320)} | Gold: ${meState ? Math.floor(meState.gold || 0) : 0}`;
+    }
+    renderWorkModeEditor();
+    renderWorkModeTerminal();
+  }
+
+  function setWorkModeOpen(nextOpen) {
+    const flag = Boolean(nextOpen);
+    if (workModeOpen === flag) return;
+    workModeOpen = flag;
+    document.body.classList.toggle('work-mode-active', workModeOpen);
+    if (workModeOverlayEl) workModeOverlayEl.classList.toggle('hidden', !workModeOpen);
+    if (fighterStageAnimator) fighterStageAnimator.setPaused(workModeOpen);
+
+    // 進入偽裝模式自動靜音防止辦公室漏音，退出時還原先前靜音狀態
+    if (workModeOpen) {
+      mutedBeforeWorkMode = audioLimiter.muted;
+      audioLimiter.setMuted(true);
+      renderWorkModeOverlay(true);
+    } else {
+      audioLimiter.setMuted(mutedBeforeWorkMode);
+      if (btnMute) {
+        btnMute.classList.toggle('muted', audioLimiter.muted);
+        btnMute.textContent = audioLimiter.muted ? '🔇 靜音' : '🔊 音效';
+      }
+    }
+  }
+
+  for (const btn of document.querySelectorAll('[data-toggle-work-mode]')) {
+    btn.addEventListener('click', () => setWorkModeOpen(!workModeOpen));
+  }
+  for (const btn of document.querySelectorAll('[data-ide-tab]')) {
+    btn.addEventListener('click', () => {
+      workModeTab = btn.dataset.ideTab || 'combat';
+      for (const el of document.querySelectorAll('[data-ide-tab]')) {
+        el.classList.toggle('active', el.dataset.ideTab === workModeTab);
+      }
+      renderWorkModeOverlay(true);
+    });
+  }
+  for (const btn of document.querySelectorAll('[data-ide-log]')) {
+    btn.addEventListener('click', () => {
+      workModeLogFilter = btn.dataset.ideLog || 'all';
+      for (const el of document.querySelectorAll('[data-ide-log]')) {
+        el.classList.toggle('active', el.dataset.ideLog === workModeLogFilter);
+      }
+      renderWorkModeTerminal();
+    });
+  }
+  if (ideEditorPaneEl) {
+    ideEditorPaneEl.addEventListener('click', (e) => {
+      const buyBtn = e.target.closest('[data-ide-buy]');
+      if (buyBtn) {
+        sendMsg({ type: 'buy_item', slotIndex: Number(buyBtn.dataset.ideBuy) });
+        setTimeout(() => renderWorkModeOverlay(true), 80);
+        return;
+      }
+      const lockBtn = e.target.closest('[data-ide-lock-shop]');
+      if (lockBtn) {
+        sendMsg({ type: 'toggle_shop_lock', slotIndex: Number(lockBtn.dataset.ideLockShop) });
+        setTimeout(() => renderWorkModeOverlay(true), 80);
+        return;
+      }
+      const sellBtn = e.target.closest('[data-ide-sell-stash]');
+      if (sellBtn) {
+        sendMsg({ type: 'sell_stash_item', stashId: sellBtn.dataset.ideSellStash });
+        setTimeout(() => renderWorkModeOverlay(true), 80);
+      }
+    });
+  }
+  if (btnWorkPauseEl) btnWorkPauseEl.addEventListener('click', () => sendMsg({ type: 'toggle_pause' }));
+  if (btnWorkNextStageEl) btnWorkNextStageEl.addEventListener('click', () => sendMsg({ type: 'next_stage' }));
+  if (ideBtnRefreshEl) ideBtnRefreshEl.addEventListener('click', () => sendMsg({ type: 'refresh_shop' }));
+  if (ideBtnShopUpEl) ideBtnShopUpEl.addEventListener('click', () => sendMsg({ type: 'upgrade_shop' }));
+  if (ideBtnHpUpEl) ideBtnHpUpEl.addEventListener('click', () => sendMsg({ type: 'upgrade_hp' }));
+  if (ideBtnGearUpEl) ideBtnGearUpEl.addEventListener('click', () => sendMsg({ type: 'gold_upgrade' }));
+  if (ideBtnRouletteEl) ideBtnRouletteEl.addEventListener('click', () => sendMsg({ type: 'chaos_roulette' }));
 
   // === 房間即時聊天室與初音／夢子／蕾米表情貼圖系統 ===
   const chatDockEl = document.getElementById('chat-dock');
@@ -3662,6 +3885,17 @@
     const activeTag = document.activeElement ? document.activeElement.tagName : '';
     const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
 
+    // F2 一鍵瞬切工作偽裝模式（即使正在輸入或開啟彈窗都能瞬間切換保平安）
+    if (e.key === 'F2' || (!isTyping && e.shiftKey && (e.key === 'W' || e.key === 'w'))) {
+      e.preventDefault();
+      setWorkModeOpen(!workModeOpen);
+      return;
+    }
+    if (e.key === 'Escape' && changelogModalEl && !changelogModalEl.classList.contains('hidden')) {
+      e.preventDefault();
+      closeChangelogModal();
+      return;
+    }
     if (e.key === 'Escape' && classPickerModalEl && !classPickerModalEl.classList.contains('hidden')) {
       e.preventDefault();
       closeClassPickerModal();
